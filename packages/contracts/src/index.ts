@@ -98,6 +98,7 @@ export type CalibrationResult = {
 export type AgentErrorResponse = {
   ok: false;
   error: string;
+  code?: string;
 };
 
 export type AgentSuccessResponse<T> = {
@@ -108,6 +109,144 @@ export type AgentSuccessResponse<T> = {
 export type AgentResponse<T> = AgentSuccessResponse<T> | AgentErrorResponse;
 
 export const CONTRACT_VERSION = "2026-07-07";
+
+export type AiModality = "listening" | "speaking";
+
+export type AiFeedback = {
+  sessionId: string;
+  userId: string;
+  modality: AiModality;
+  transcript: string;
+  scores: {
+    fluency: number;
+    pronunciation: number;
+    naturalness: number;
+    grammar: number;
+  };
+  weaknesses: WeaknessTarget[];
+  suggestedAnswer: string;
+};
+
+export type TtsInput = {
+  text: string;
+  voice?: string;
+  format?: "mp3" | "wav";
+};
+
+export type TtsResult = {
+  provider: "xiaomi-mimo" | "mock";
+  contentType: string;
+  audioUrl?: string;
+  audioBase64?: string;
+};
+
+export type SttInput = {
+  audioUrl?: string;
+  audioBase64?: string;
+  language?: "en" | "zh" | "auto";
+};
+
+export type SttResult = {
+  provider: "whisper-compatible" | "mock";
+  transcript: string;
+  confidence: number;
+};
+
+export function validateAiFeedback(value: unknown): AgentResponse<AiFeedback> {
+  if (!isRecord(value)) {
+    return validationError("AI feedback must be an object");
+  }
+
+  if (!isString(value.sessionId) || !isString(value.userId)) {
+    return validationError("AI feedback requires sessionId and userId");
+  }
+
+  if (value.modality !== "listening" && value.modality !== "speaking") {
+    return validationError("AI feedback modality must be listening or speaking");
+  }
+
+  if (!isString(value.transcript) || !isString(value.suggestedAnswer)) {
+    return validationError("AI feedback requires transcript and suggestedAnswer");
+  }
+
+  if (!isRecord(value.scores)) {
+    return validationError("AI feedback requires scores");
+  }
+
+  const scores = {
+    fluency: value.scores.fluency,
+    pronunciation: value.scores.pronunciation,
+    naturalness: value.scores.naturalness,
+    grammar: value.scores.grammar
+  };
+
+  if (!Object.values(scores).every(isScore)) {
+    return validationError("AI feedback scores must be between 0 and 100");
+  }
+
+  if (!Array.isArray(value.weaknesses) || !value.weaknesses.every(isWeaknessTarget)) {
+    return validationError("AI feedback weaknesses are invalid");
+  }
+
+  return {
+    ok: true,
+    data: {
+      sessionId: value.sessionId,
+      userId: value.userId,
+      modality: value.modality,
+      transcript: value.transcript,
+      scores,
+      weaknesses: value.weaknesses,
+      suggestedAnswer: value.suggestedAnswer
+    }
+  };
+}
+
+export function validateTtsInput(value: unknown): AgentResponse<TtsInput> {
+  if (!isRecord(value) || !isString(value.text) || value.text.trim().length === 0) {
+    return validationError("TTS text is required");
+  }
+
+  if (value.text.length > 2000) {
+    return validationError("TTS text is too long");
+  }
+
+  if (value.format !== undefined && value.format !== "mp3" && value.format !== "wav") {
+    return validationError("TTS format must be mp3 or wav");
+  }
+
+  return {
+    ok: true,
+    data: {
+      text: value.text,
+      voice: isString(value.voice) ? value.voice : undefined,
+      format: value.format === "wav" ? "wav" : "mp3"
+    }
+  };
+}
+
+export function validateSttInput(value: unknown): AgentResponse<SttInput> {
+  if (!isRecord(value)) {
+    return validationError("STT input must be an object");
+  }
+
+  if (!isString(value.audioUrl) && !isString(value.audioBase64)) {
+    return validationError("STT requires audioUrl or audioBase64");
+  }
+
+  if (value.language !== undefined && value.language !== "en" && value.language !== "zh" && value.language !== "auto") {
+    return validationError("STT language must be en, zh, or auto");
+  }
+
+  return {
+    ok: true,
+    data: {
+      audioUrl: isString(value.audioUrl) ? value.audioUrl : undefined,
+      audioBase64: isString(value.audioBase64) ? value.audioBase64 : undefined,
+      language: value.language === "en" || value.language === "zh" || value.language === "auto" ? value.language : "auto"
+    }
+  };
+}
 
 export function createCalibrationResult(input: CalibrationInput, date = "2026-07-07"): CalibrationResult {
   const userId = `local-${date}`;
@@ -269,4 +408,44 @@ function createEmptySevenDayBaseline(date: string): ProgressDay[] {
     listeningScore: 0,
     speakingScore: 0
   }));
+}
+
+function validationError(error: string): AgentErrorResponse {
+  return {
+    ok: false,
+    code: "validation_error",
+    error
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isScore(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+}
+
+function isWeaknessKind(value: unknown): value is WeaknessKind {
+  return (
+    value === "baseline_unknown" ||
+    value === "microphone_permission" ||
+    value === "phrase_due" ||
+    value === "chunk_not_recognized" ||
+    value === "speaking_latency"
+  );
+}
+
+function isWeaknessTarget(value: unknown): value is WeaknessTarget {
+  return (
+    isRecord(value) &&
+    (isString(value.id) || value.id === null) &&
+    isWeaknessKind(value.kind) &&
+    isString(value.label) &&
+    (value.status === "unknown" || value.status === "active")
+  );
 }
