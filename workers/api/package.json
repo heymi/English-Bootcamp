@@ -1,0 +1,19 @@
+{
+  "name": "@english-bootcamp/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "wrangler dev --local",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@english-bootcamp/contracts": "file:../../packages/contracts"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251118.0",
+    "wrangler": "^4.51.0"
+  }
+}
+
