@@ -4,9 +4,11 @@ import {
   CONTRACT_VERSION,
   createCalibrationResult,
   createListeningExercise,
+  createSpeakingPrompt,
   createRuleBasedDashboard,
   createSampleDailyPlan,
   diagnoseListeningRecall,
+  evaluateSpeakingAnswer,
   validateAiFeedback,
   validateSttInput,
   validateTtsInput
@@ -194,4 +196,15 @@ test("listening exercise has no missed chunk when recall includes the target phr
   const diagnosis = diagnoseListeningRecall(exercise, "They tried to figure out why the deadline moved.");
 
   assert.equal(diagnosis.missedChunks.length, 0);
+});
+
+test("speaking evaluation scores latency and suggests a reusable phrase", () => {
+  const prompt = createSpeakingPrompt("user_123", "2026-07-07");
+  const evaluation = evaluateSpeakingAnswer(prompt, "I explained the decision to my team and checked their concerns.", 3200);
+
+  assert.equal(prompt.question.includes("decision"), true);
+  assert.equal(evaluation.responseLatencyMs, 3200);
+  assert.equal(evaluation.weaknesses[0]?.kind, "speaking_latency");
+  assert.equal(evaluation.phraseCandidates[0]?.phrase, "what I usually do is");
+  assert.equal(evaluation.scores.fluency < evaluation.scores.pronunciation, true);
 });

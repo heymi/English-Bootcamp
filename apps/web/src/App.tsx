@@ -3,14 +3,19 @@ import {
   createCalibrationResult,
   createListeningExercise,
   createRuleBasedDashboard,
+  createSpeakingPrompt,
   diagnoseListeningRecall,
+  evaluateSpeakingAnswer,
   type CalibrationInput,
   type CalibrationResult,
   type DashboardState,
   type ListeningDiagnosis,
   type ListeningExercise,
   type PhrasePlanSignal,
-  type PlannedTrainingTask
+  type PlannedTrainingTask,
+  type SpeakingEvaluation,
+  type SpeakingPhraseCandidate,
+  type SpeakingPrompt
 } from "@english-bootcamp/contracts";
 import { useEffect, useState } from "react";
 import "./styles.css";
@@ -23,6 +28,8 @@ type PermissionState = "idle" | "requesting" | "granted" | "denied" | "unsupport
 type SyncState = "idle" | "syncing" | "synced" | "local-only";
 type ListeningLabState = "ready" | "listen" | "recall" | "diagnosis" | "replay";
 type ListeningSaveState = "idle" | "saving" | "saved" | "local-only" | "failed";
+type SpeakingTrainerState = "prompt" | "recording" | "manual" | "transcription" | "scoring" | "result";
+type SpeakingSaveState = "idle" | "saving" | "saved" | "local-only" | "failed";
 type SaveOutcome = "remote-saved" | "local-only" | "failed";
 
 export function App() {
@@ -41,6 +48,15 @@ export function App() {
   const [listeningRecall, setListeningRecall] = useState("");
   const [listeningDiagnosis, setListeningDiagnosis] = useState<ListeningDiagnosis | null>(null);
   const [listeningSaveState, setListeningSaveState] = useState<ListeningSaveState>("idle");
+  const [speakingPrompt, setSpeakingPrompt] = useState<SpeakingPrompt | null>(null);
+  const [speakingTrainerState, setSpeakingTrainerState] = useState<SpeakingTrainerState>("prompt");
+  const [speakingPromptShownAt, setSpeakingPromptShownAt] = useState(Date.now());
+  const [speakingRecorder, setSpeakingRecorder] = useState<MediaRecorder | null>(null);
+  const [speakingTranscript, setSpeakingTranscript] = useState("");
+  const [speakingManualTranscript, setSpeakingManualTranscript] = useState("");
+  const [speakingEvaluation, setSpeakingEvaluation] = useState<SpeakingEvaluation | null>(null);
+  const [speakingAudioBase64, setSpeakingAudioBase64] = useState<string | null>(null);
+  const [speakingSaveState, setSpeakingSaveState] = useState<SpeakingSaveState>("idle");
 
   useEffect(() => {
     const saved = window.localStorage.getItem(storageKey);
@@ -89,6 +105,35 @@ export function App() {
     void loadListeningExercise(result.user.id).then((remoteExercise) => {
       if (!cancelled && remoteExercise) {
         setListeningExercise(remoteExercise);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTask?.id, activeTask?.type, result]);
+
+  useEffect(() => {
+    if (!result || activeTask?.type !== "speaking") {
+      return;
+    }
+
+    let cancelled = false;
+    const fallbackPrompt = createSpeakingPrompt(result.user.id);
+
+    setSpeakingPrompt(fallbackPrompt);
+    setSpeakingTrainerState("prompt");
+    setSpeakingPromptShownAt(Date.now());
+    setSpeakingRecorder(null);
+    setSpeakingTranscript("");
+    setSpeakingManualTranscript("");
+    setSpeakingEvaluation(null);
+    setSpeakingAudioBase64(null);
+    setSpeakingSaveState("idle");
+
+    void loadSpeakingPrompt(result.user.id).then((remotePrompt) => {
+      if (!cancelled && remotePrompt) {
+        setSpeakingPrompt(remotePrompt);
       }
     });
 
@@ -173,7 +218,7 @@ export function App() {
 
     const saveOutcome = await saveListeningCompletion({
       ...diagnosis,
-      sessionId: task.id
+      sessionId: toSessionRecordId(diagnosis.userId, task.id)
     });
 
     if (saveOutcome === "failed") {
@@ -192,6 +237,114 @@ export function App() {
     }
 
     setListeningSaveState(saveOutcome === "local-only" ? "local-only" : "saved");
+  }
+
+  async function startSpeakingRecording(task: PlannedTrainingTask, prompt: SpeakingPrompt) {
+    const responseLatencyMs = Math.max(0, Date.now() - speakingPromptShownAt);
+
+    if (!navigator.mediaDevices?.getUserMedia || !("MediaRecorder" in window)) {
+      setSpeakingTrainerState("manual");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks: BlobPart[] = [];
+      const recorder = new MediaRecorder(stream);
+
+      recorder.addEventListener("dataavailable", (event) => {
+        if (event.data.size > 0) {
+          chunks.push(event.data);
+        }
+      });
+      recorder.addEventListener("stop", () => {
+        stream.getTracks().forEach((track) => track.stop());
+        setSpeakingRecorder(null);
+        void transcribeScoreAndSaveSpeaking(task, prompt, new Blob(chunks, { type: recorder.mimeType }), responseLatencyMs);
+      });
+
+      setSpeakingRecorder(recorder);
+      setSpeakingTrainerState("recording");
+      recorder.start();
+    } catch {
+      setSpeakingTrainerState("manual");
+    }
+  }
+
+  function stopSpeakingRecording() {
+    if (speakingRecorder?.state === "recording") {
+      speakingRecorder.stop();
+    }
+  }
+
+  async function transcribeScoreAndSaveSpeaking(
+    task: PlannedTrainingTask,
+    prompt: SpeakingPrompt,
+    audioBlob: Blob | null,
+    responseLatencyMs: number
+  ) {
+    setSpeakingTrainerState("transcription");
+    const audioBase64 = audioBlob ? await blobToBase64(audioBlob) : null;
+    setSpeakingAudioBase64(audioBase64);
+
+    const transcript = await transcribeSpeakingAudio(audioBase64);
+    if (!transcript?.trim()) {
+      setSpeakingTrainerState("manual");
+      return;
+    }
+
+    setSpeakingTranscript(transcript);
+    setSpeakingTrainerState("scoring");
+
+    const evaluation = evaluateSpeakingAnswer(prompt, transcript, responseLatencyMs);
+    setSpeakingEvaluation(evaluation);
+    setSpeakingTrainerState("result");
+    await saveSpeakingResult(task, evaluation, audioBase64);
+  }
+
+  async function scoreManualSpeaking(task: PlannedTrainingTask, prompt: SpeakingPrompt) {
+    const responseLatencyMs = Math.max(0, Date.now() - speakingPromptShownAt);
+    const transcript = speakingManualTranscript.trim();
+
+    if (!transcript) {
+      return;
+    }
+
+    setSpeakingTranscript(transcript);
+    setSpeakingAudioBase64(null);
+    setSpeakingTrainerState("scoring");
+
+    const evaluation = evaluateSpeakingAnswer(prompt, transcript, responseLatencyMs);
+    setSpeakingEvaluation(evaluation);
+    setSpeakingTrainerState("result");
+    await saveSpeakingResult(task, evaluation, speakingAudioBase64);
+  }
+
+  async function saveSpeakingResult(task: PlannedTrainingTask, evaluation: SpeakingEvaluation, audioBase64: string | null) {
+    setSpeakingSaveState("saving");
+    const saveOutcome = await saveSpeakingCompletion({
+      ...evaluation,
+      sessionId: toSessionRecordId(evaluation.userId, task.id),
+      audioBase64: audioBase64 ?? undefined
+    });
+
+    if (saveOutcome === "failed") {
+      setSpeakingSaveState("failed");
+      return;
+    }
+
+    const nextPhraseSignals = mergePhraseSignals(phraseSignals, phraseSignalsFromCandidates(evaluation.userId, evaluation.phraseCandidates));
+    window.localStorage.setItem(phraseSignalsKey, JSON.stringify(nextPhraseSignals));
+    setPhraseSignals(nextPhraseSignals);
+
+    if (saveOutcome === "remote-saved" && result) {
+      const nextRemoteDashboard = await loadRemoteDashboard(result.user.id);
+      setRemoteDashboard(nextRemoteDashboard);
+    } else {
+      setRemoteDashboard(null);
+    }
+
+    setSpeakingSaveState(saveOutcome === "local-only" ? "local-only" : "saved");
   }
 
   if (result && dashboard) {
@@ -314,6 +467,101 @@ export function App() {
                 </div>
                 {listeningSaveState !== "idle" ? (
                   <p>{listeningSaveCopy(listeningSaveState)}</p>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+        ) : activeTask?.type === "speaking" && speakingPrompt ? (
+          <section className="active-task" aria-label="Speaking Trainer">
+            <span>Speaking Trainer / {speakingTrainerState}</span>
+            <strong>{speakingPrompt.title}</strong>
+            <p>{speakingPrompt.question}</p>
+
+            {speakingTrainerState === "prompt" ? (
+              <button className="primary" onClick={() => void startSpeakingRecording(activeTask, speakingPrompt)}>
+                Start recording
+              </button>
+            ) : null}
+
+            {speakingTrainerState === "recording" ? (
+              <div className="recall-box">
+                <strong>Recording...</strong>
+                <button className="primary" onClick={stopSpeakingRecording}>
+                  Stop and score
+                </button>
+              </div>
+            ) : null}
+
+            {speakingTrainerState === "manual" ? (
+              <div className="recall-box">
+                <label>
+                  Your spoken answer
+                  <textarea
+                    onChange={(event) => setSpeakingManualTranscript(event.target.value)}
+                    placeholder="Type what you answered out loud."
+                    rows={4}
+                    value={speakingManualTranscript}
+                  />
+                </label>
+                <button className="primary" disabled={!speakingManualTranscript.trim()} onClick={() => void scoreManualSpeaking(activeTask, speakingPrompt)}>
+                  Score answer
+                </button>
+              </div>
+            ) : null}
+
+            {speakingTrainerState === "transcription" || speakingTrainerState === "scoring" ? (
+              <p>{speakingTrainerState === "transcription" ? "Transcribing answer..." : "Scoring answer..."}</p>
+            ) : null}
+
+            {speakingEvaluation ? (
+              <div className="diagnosis-list">
+                <div className="score-grid">
+                  <div>
+                    <span>Fluency</span>
+                    <strong>{speakingEvaluation.scores.fluency}</strong>
+                  </div>
+                  <div>
+                    <span>Pronunciation</span>
+                    <strong>{speakingEvaluation.scores.pronunciation}</strong>
+                  </div>
+                  <div>
+                    <span>Naturalness</span>
+                    <strong>{speakingEvaluation.scores.naturalness}</strong>
+                  </div>
+                  <div>
+                    <span>Grammar</span>
+                    <strong>{speakingEvaluation.scores.grammar}</strong>
+                  </div>
+                </div>
+                <div className="diagnosis-item">
+                  <span>Latency</span>
+                  <strong>{Math.round(speakingEvaluation.responseLatencyMs / 100) / 10}s</strong>
+                  <p>{speakingTranscript}</p>
+                </div>
+                <div className="diagnosis-item">
+                  <span>Improved answer</span>
+                  <strong>{speakingEvaluation.suggestedAnswer}</strong>
+                </div>
+                {speakingEvaluation.phraseCandidates.map((candidate) => (
+                  <div className="diagnosis-item" key={candidate.phrase}>
+                    <span>{candidate.phrase}</span>
+                    <strong>{candidate.meaning}</strong>
+                    <p>{candidate.example}</p>
+                  </div>
+                ))}
+                <div className="actions">
+                  {speakingSaveState === "failed" ? (
+                    <button className="primary" onClick={() => void saveSpeakingResult(activeTask, speakingEvaluation, speakingAudioBase64)}>
+                      Retry save
+                    </button>
+                  ) : (
+                    <button className="primary" disabled={!canCompleteSpeaking(speakingSaveState)} onClick={() => completeTask(activeTask)}>
+                      Save and complete
+                    </button>
+                  )}
+                </div>
+                {speakingSaveState !== "idle" ? (
+                  <p>{speakingSaveCopy(speakingSaveState)}</p>
                 ) : null}
               </div>
             ) : null}
@@ -465,6 +713,30 @@ function canCompleteListening(saveState: ListeningSaveState) {
   return saveState === "saved" || saveState === "local-only";
 }
 
+function speakingSaveCopy(saveState: SpeakingSaveState) {
+  if (saveState === "saving") {
+    return "Saving speaking record...";
+  }
+
+  if (saveState === "saved") {
+    return "Saved to your speaking history.";
+  }
+
+  if (saveState === "local-only") {
+    return "Saved locally for the next plan.";
+  }
+
+  if (saveState === "failed") {
+    return "Could not save yet. Check the API connection and try again.";
+  }
+
+  return "";
+}
+
+function canCompleteSpeaking(saveState: SpeakingSaveState) {
+  return saveState === "saved" || saveState === "local-only";
+}
+
 function mergeCompletedTaskIds(dashboard: DashboardState, completedTaskIds: string[]): DashboardState {
   const completedIds = new Set(completedTaskIds);
 
@@ -488,6 +760,19 @@ function mergePhraseSignals(existing: PhrasePlanSignal[], incoming: PhrasePlanSi
   }
 
   return Array.from(phrases.values());
+}
+
+function phraseSignalsFromCandidates(userId: string, candidates: SpeakingPhraseCandidate[]): PhrasePlanSignal[] {
+  return candidates.map((candidate) => ({
+    id: `${userId}-phrase-${slugify(candidate.phrase)}`,
+    phrase: candidate.phrase,
+    due: true,
+    status: "new"
+  }));
+}
+
+function toSessionRecordId(userId: string, taskId: string) {
+  return `${userId}-${taskId}`;
 }
 
 async function playProviderAudio(text: string) {
@@ -550,6 +835,51 @@ async function loadListeningExercise(userId: string) {
   }
 }
 
+async function loadSpeakingPrompt(userId: string) {
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+  if (!apiBaseUrl) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${apiBaseUrl}/speaking/prompt?userId=${encodeURIComponent(userId)}`);
+    if (!response.ok) {
+      return null;
+    }
+
+    const payload = await response.json() as { ok: true; data: SpeakingPrompt } | { ok: false; error: string };
+    return payload.ok ? payload.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function transcribeSpeakingAudio(audioBase64: string | null) {
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+  if (!apiBaseUrl || !audioBase64) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${apiBaseUrl}/ai/stt`, {
+      body: JSON.stringify({ audioBase64, language: "en" }),
+      headers: {
+        "Content-Type": "application/json"
+      },
+      method: "POST"
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const payload = await response.json() as { ok: true; data: { transcript: string } } | { ok: false };
+    return payload.ok ? payload.data.transcript : null;
+  } catch {
+    return null;
+  }
+}
+
 async function saveListeningCompletion(completion: ListeningDiagnosis & { sessionId: string }): Promise<SaveOutcome> {
   const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
   if (!apiBaseUrl) {
@@ -558,6 +888,27 @@ async function saveListeningCompletion(completion: ListeningDiagnosis & { sessio
 
   try {
     const response = await fetch(`${apiBaseUrl}/listening/complete`, {
+      body: JSON.stringify(completion),
+      headers: {
+        "Content-Type": "application/json"
+      },
+      method: "POST"
+    });
+
+    return response.ok ? "remote-saved" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+async function saveSpeakingCompletion(completion: SpeakingEvaluation & { sessionId: string; audioBase64?: string }): Promise<SaveOutcome> {
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+  if (!apiBaseUrl) {
+    return "local-only";
+  }
+
+  try {
+    const response = await fetch(`${apiBaseUrl}/speaking/complete`, {
       body: JSON.stringify(completion),
       headers: {
         "Content-Type": "application/json"
@@ -588,6 +939,22 @@ async function loadRemoteDashboard(userId: string) {
   } catch {
     return null;
   }
+}
+
+async function blobToBase64(blob: Blob) {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.addEventListener("error", () => reject(new Error("Unable to read audio blob")));
+    reader.addEventListener("load", () => resolve(String(reader.result)));
+    reader.readAsDataURL(blob);
+  });
+
+  return dataUrl.split(",")[1] ?? "";
+}
+
+function slugify(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
 async function syncCalibration(input: CalibrationInput) {
