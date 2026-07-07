@@ -152,6 +152,53 @@ button:disabled {
   margin: 6px 0 0;
 }
 
+.result-panel {
+  border-top: 1px solid #d2d2d7;
+  margin-bottom: 24px;
+  padding: 18px 0;
+}
+
+.result-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 16px;
+}
+
+.result-grid span {
+  color: #6e6e73;
+  display: block;
+  margin-bottom: 6px;
+}
+
+.trend-bars {
+  align-items: end;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-top: 18px;
+  max-width: 420px;
+}
+
+.trend-day {
+  align-items: center;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+
+.trend-day span {
+  background: #0071e3;
+  border-radius: 999px;
+  display: block;
+  min-height: 8px;
+  width: 10px;
+}
+
+.trend-day small {
+  color: #6e6e73;
+}
+
 .summary,
 .baseline,
 .focus-grid {
@@ -252,5 +299,9 @@ button:disabled {
 
   .score-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .result-grid {
+    grid-template-columns: 1fr;
   }
 }

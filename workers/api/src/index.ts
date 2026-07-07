@@ -12,6 +12,7 @@ import { createDashboardFromRepository } from "./dashboard.ts";
 import { handleAiRoute, type AiEnv } from "./ai.ts";
 import { createListeningScriptResponse, persistListeningCompletion, validateListeningCompletion } from "./listening.ts";
 import { getPhraseBrainItem, listPhraseBrain, reviewPhrase, validatePhraseReview } from "./phraseBrain.ts";
+import { completeDayProgress, validateCompleteDay } from "./progress.ts";
 import { createRepository } from "./repository.ts";
 import { createSpeakingPromptResponse, persistSpeakingCompletion, validateSpeakingCompletion } from "./speaking.ts";
 
@@ -140,6 +141,25 @@ export default {
       }
 
       return json(await reviewPhrase(createRepository(env.DB), validation.data, new Date().toISOString()));
+    }
+
+    if (url.pathname === "/progress/complete-day" && request.method === "POST") {
+      const payload = await readJson(request);
+      if (!payload.ok) {
+        return json(payload, { status: 400 });
+      }
+
+      const validation = validateCompleteDay(payload.data);
+      if (!validation.ok) {
+        return json(validation, { status: 422 });
+      }
+
+      if (!env.DB) {
+        return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
+      }
+
+      const result = await completeDayProgress(createRepository(env.DB), validation.data.userId, validation.data.date);
+      return json(result, { status: result.ok ? 200 : 404 });
     }
 
     if (url.pathname === "/listening/script" && request.method === "GET") {

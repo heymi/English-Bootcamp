@@ -64,6 +64,16 @@ export type ProgressDay = {
   speakingScore: number;
 };
 
+export type SessionResultSummary = {
+  userId: string;
+  date: string;
+  totalMinutes: number;
+  strongestSignal: string;
+  mainWeakness: string;
+  savedPhraseCount: number;
+  tomorrowHint: string;
+};
+
 export type ListeningExercise = {
   id: string;
   userId: string;

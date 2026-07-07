@@ -14,6 +14,7 @@ import {
   type PhraseBrainItem,
   type PhrasePlanSignal,
   type PlannedTrainingTask,
+  type SessionResultSummary,
   type SpeakingEvaluation,
   type SpeakingPhraseCandidate,
   type SpeakingPrompt
@@ -44,6 +45,7 @@ export function App() {
   const [completedTaskIds, setCompletedTaskIds] = useState<string[]>([]);
   const [phraseSignals, setPhraseSignals] = useState<PhrasePlanSignal[]>([]);
   const [phraseBrainItems, setPhraseBrainItems] = useState<PhraseBrainItem[]>([]);
+  const [sessionResult, setSessionResult] = useState<SessionResultSummary | null>(null);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [listeningExercise, setListeningExercise] = useState<ListeningExercise | null>(null);
   const [listeningLabState, setListeningLabState] = useState<ListeningLabState>("ready");
@@ -184,6 +186,7 @@ export function App() {
     setCompletedTaskIds([]);
     setPhraseSignals([]);
     setPhraseBrainItems([]);
+    setSessionResult(null);
     setActiveTaskId(null);
     setSyncState("syncing");
 
@@ -204,6 +207,12 @@ export function App() {
     window.localStorage.setItem(completedTaskIdsKey, JSON.stringify(nextCompletedTaskIds));
     setCompletedTaskIds(nextCompletedTaskIds);
     setActiveTaskId(null);
+
+    if (dashboard && result && dashboard.plan.tasks.every((planTask) => nextCompletedTaskIds.includes(planTask.id))) {
+      const completed = await completeDay(result.user.id, dashboard.date, dashboard, phraseBrain);
+      setSessionResult(completed);
+      setRemoteDashboard(await loadRemoteDashboard(result.user.id));
+    }
   }
 
   async function playListeningAudio(exercise: ListeningExercise, state: ListeningLabState = "listen") {
@@ -425,6 +434,38 @@ export function App() {
             <strong>{baselineCopy(dashboard)}</strong>
           </div>
         </section>
+
+        {sessionResult ? (
+          <section className="result-panel" aria-label="Session result">
+            <div className="section-heading">
+              <span>Today saved</span>
+              <strong>{sessionResult.totalMinutes} min</strong>
+            </div>
+            <div className="result-grid">
+              <div>
+                <span>Strongest signal</span>
+                <strong>{sessionResult.strongestSignal}</strong>
+              </div>
+              <div>
+                <span>Main weakness</span>
+                <strong>{sessionResult.mainWeakness}</strong>
+              </div>
+              <div>
+                <span>Saved chunks</span>
+                <strong>{sessionResult.savedPhraseCount}</strong>
+              </div>
+            </div>
+            <p>{sessionResult.tomorrowHint}</p>
+            <div className="trend-bars" aria-label="7-day progress">
+              {dashboard.sevenDayBaseline.map((day) => (
+                <div className="trend-day" key={day.date}>
+                  <span style={{ height: `${Math.max(8, day.trainingMinutes * 3)}px` }} />
+                  <small>{day.date.slice(5)}</small>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         <section aria-label="Today plan">
           {dashboard.plan.tasks.map((task) => (
@@ -982,6 +1023,43 @@ async function reviewPhraseRemote(phraseId: string, outcome: "success" | "fail")
   } catch {
     return null;
   }
+}
+
+async function completeDay(userId: string, date: string, dashboard: DashboardState, phraseBrain: PhraseBrainItem[]): Promise<SessionResultSummary> {
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+  if (apiBaseUrl) {
+    try {
+      const response = await fetch(`${apiBaseUrl}/progress/complete-day`, {
+        body: JSON.stringify({ userId, date }),
+        headers: {
+          "Content-Type": "application/json"
+        },
+        method: "POST"
+      });
+
+      if (response.ok) {
+        const payload = await response.json() as { ok: true; data: SessionResultSummary } | { ok: false };
+        if (payload.ok) {
+          return payload.data;
+        }
+      }
+    } catch {
+      // Fall through to local summary.
+    }
+  }
+
+  const mainWeakness = dashboard.topWeaknesses[0]?.label ?? "No active weakness";
+  const savedPhrase = phraseBrain[0]?.phrase;
+
+  return {
+    userId,
+    date,
+    totalMinutes: dashboard.plan.totalMinutes,
+    strongestSignal: savedPhrase ? `Saved chunk: ${savedPhrase}` : "Baseline completed",
+    mainWeakness,
+    savedPhraseCount: phraseBrain.length,
+    tomorrowHint: savedPhrase ? `Start with "${savedPhrase}" tomorrow.` : `Keep pressure on ${mainWeakness}.`
+  };
 }
 
 async function transcribeSpeakingAudio(audioBase64: string | null) {
