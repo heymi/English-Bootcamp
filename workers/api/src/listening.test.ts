@@ -7,7 +7,15 @@ import { persistListeningCompletion, validateListeningCompletion } from "./liste
 test("persists missed listening chunks as phrase memory and listening failures", async () => {
   const phrases: unknown[] = [];
   const failures: unknown[] = [];
+  const sessions: unknown[] = [];
   const repository = {
+    async getTrainingSession() {
+      return null;
+    },
+    async createTrainingSession(session: unknown) {
+      sessions.push(session);
+      return session;
+    },
     async upsertPhraseMemory(phrase: unknown) {
       phrases.push(phrase);
       return phrase;
@@ -26,8 +34,10 @@ test("persists missed listening chunks as phrase memory and listening failures",
 
   assert.deepEqual(persisted.phraseIds, ["user_123-phrase-figure-out"]);
   assert.deepEqual(persisted.failureIds, ["session_123-failure-figure-out"]);
+  assert.equal(sessions.length, 1);
   assert.equal(phrases.length, 1);
   assert.equal(failures.length, 1);
+  assert.match(JSON.stringify(sessions[0]), /listening/);
   assert.match(JSON.stringify(phrases[0]), /figure out/);
   assert.match(JSON.stringify(failures[0]), /chunk_not_recognized/);
 });

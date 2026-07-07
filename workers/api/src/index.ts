@@ -12,6 +12,7 @@ import { createDashboardFromRepository } from "./dashboard.ts";
 import { handleAiRoute, type AiEnv } from "./ai.ts";
 import { createListeningScriptResponse, persistListeningCompletion, validateListeningCompletion } from "./listening.ts";
 import { createRepository } from "./repository.ts";
+import { createSpeakingPromptResponse, persistSpeakingCompletion, validateSpeakingCompletion } from "./speaking.ts";
 
 type Env = AiEnv & {
   DB?: D1Database;
@@ -126,6 +127,33 @@ export default {
       });
     }
 
+    if (url.pathname === "/speaking/prompt" && request.method === "GET") {
+      const userId = url.searchParams.get("userId") ?? "demo-user";
+      return json(createSpeakingPromptResponse(userId, url.searchParams.get("date") ?? undefined));
+    }
+
+    if (url.pathname === "/speaking/complete" && request.method === "POST") {
+      const payload = await readJson(request);
+      if (!payload.ok) {
+        return json(payload, { status: 400 });
+      }
+
+      const validation = validateSpeakingCompletion(payload.data);
+      if (!validation.ok) {
+        return json(validation, { status: 422 });
+      }
+
+      if (!env.DB) {
+        return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
+      }
+
+      const persisted = await persistSpeakingCompletion(createRepository(env.DB), validation.data);
+      return json({
+        ok: true,
+        data: persisted
+      });
+    }
+
     if (url.pathname === "/calibration" && request.method === "POST") {
       if (!env.DB) {
         return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
@@ -153,4 +181,5 @@ export { persistCalibrationResult } from "./calibration.ts";
 export { createDashboardFromRepository } from "./dashboard.ts";
 export { handleAiRoute } from "./ai.ts";
 export { persistListeningCompletion } from "./listening.ts";
+export { persistSpeakingCompletion } from "./speaking.ts";
 export { createRepository } from "./repository.ts";

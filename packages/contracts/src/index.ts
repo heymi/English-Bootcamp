@@ -78,6 +78,37 @@ export type ListeningCompletionInput = ListeningDiagnosis & {
   sessionId: string;
 };
 
+export type SpeakingPrompt = {
+  id: string;
+  userId: string;
+  title: string;
+  question: string;
+  context: "work" | "life";
+};
+
+export type SpeakingPhraseCandidate = {
+  phrase: string;
+  meaning: string;
+  example: string;
+};
+
+export type SpeakingEvaluation = {
+  promptId: string;
+  userId: string;
+  prompt: string;
+  transcript: string;
+  responseLatencyMs: number;
+  scores: AiFeedback["scores"];
+  weaknesses: WeaknessTarget[];
+  suggestedAnswer: string;
+  phraseCandidates: SpeakingPhraseCandidate[];
+};
+
+export type SpeakingCompletionInput = SpeakingEvaluation & {
+  sessionId: string;
+  audioBase64?: string;
+};
+
 export type DashboardState = {
   userId: string;
   date: string;
@@ -342,6 +373,62 @@ export function diagnoseListeningRecall(exercise: ListeningExercise, userRecall:
   };
 }
 
+export function createSpeakingPrompt(userId: string, date = "2026-07-07"): SpeakingPrompt {
+  return {
+    id: `speaking-${date}`,
+    userId,
+    title: "Work decision",
+    question: "Tell me about a time you had to explain a decision clearly at work.",
+    context: "work"
+  };
+}
+
+export function evaluateSpeakingAnswer(prompt: SpeakingPrompt, transcript: string, responseLatencyMs: number): SpeakingEvaluation {
+  const cleanedTranscript = transcript.trim();
+  const wordCount = cleanedTranscript.split(/\s+/).filter(Boolean).length;
+  const latencyPenalty = responseLatencyMs > 3000 ? 12 : responseLatencyMs > 1800 ? 6 : 0;
+  const fluency = clampScore(68 + Math.min(wordCount, 24) - latencyPenalty);
+  const naturalness = cleanedTranscript.toLowerCase().includes("i usually") || cleanedTranscript.toLowerCase().includes("what i usually")
+    ? 82
+    : 68;
+  const grammar = wordCount >= 6 ? 78 : 62;
+  const pronunciation = 72;
+  const phraseCandidates: SpeakingPhraseCandidate[] = [
+    {
+      phrase: "what I usually do is",
+      meaning: "a natural way to start explaining your normal approach",
+      example: "What I usually do is clarify the goal first, then explain the trade-off."
+    }
+  ];
+  const weaknesses: WeaknessTarget[] = responseLatencyMs > 2500
+    ? [
+        {
+          id: null,
+          kind: "speaking_latency",
+          label: "Slow first response",
+          status: "active"
+        }
+      ]
+    : [];
+
+  return {
+    promptId: prompt.id,
+    userId: prompt.userId,
+    prompt: prompt.question,
+    transcript: cleanedTranscript,
+    responseLatencyMs,
+    scores: {
+      fluency,
+      pronunciation,
+      naturalness,
+      grammar
+    },
+    weaknesses,
+    suggestedAnswer: "What I usually do is clarify the goal first, explain the trade-off, and then check whether the other person agrees.",
+    phraseCandidates
+  };
+}
+
 export function createSampleDailyPlan(userId: string, date = "2026-07-07"): DailyPlan {
   const tasks: TrainingTask[] = [
     {
@@ -454,6 +541,10 @@ function toPlannedTask(
 
 function sumTaskMinutes(tasks: Pick<TrainingTask, "durationMinutes">[]) {
   return tasks.reduce((sum, task) => sum + task.durationMinutes, 0);
+}
+
+function clampScore(score: number) {
+  return Math.max(0, Math.min(100, Math.round(score)));
 }
 
 export function createSevenDayDateKeys(date: string): string[] {

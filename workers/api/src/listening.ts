@@ -20,6 +20,22 @@ export async function persistListeningCompletion(
 ): Promise<PersistedListeningResult> {
   const phraseIds: string[] = [];
   const failureIds: string[] = [];
+  const existingSession = await repository.getTrainingSession(completion.sessionId);
+
+  if (!existingSession) {
+    await repository.createTrainingSession({
+      id: completion.sessionId,
+      userId: completion.userId,
+      type: "listening",
+      title: "Listening Lab",
+      targetWeaknessIds: [],
+      targetPhraseIds: [],
+      durationSeconds: 0,
+      score: completion.missedChunks.length === 0 ? 100 : Math.max(40, 100 - completion.missedChunks.length * 20),
+      completedAt: now,
+      createdAt: now
+    });
+  }
 
   for (const chunk of completion.missedChunks) {
     const phraseId = `${completion.userId}-phrase-${slugify(chunk.phrase)}`;
