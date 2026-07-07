@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONTRACT_VERSION, createCalibrationResult, createRuleBasedDashboard, createSampleDailyPlan } from "./index.ts";
+import {
+  CONTRACT_VERSION,
+  createCalibrationResult,
+  createRuleBasedDashboard,
+  createSampleDailyPlan,
+  validateAiFeedback,
+  validateSttInput,
+  validateTtsInput
+} from "./index.ts";
 
 test("sample daily plan starts the baseline training loop", () => {
   const plan = createSampleDailyPlan("user_123", "2026-07-07");
@@ -114,4 +122,57 @@ test("rule-based dashboard handles day-one empty states", () => {
   assert.equal(dashboard.sevenDayBaseline[6]?.date, "2026-07-07");
   assert.equal(dashboard.topWeaknesses[0]?.kind, "microphone_permission");
   assert.equal(dashboard.plan.tasks.find((task) => task.status === "pending")?.id, "weakness-microphone_permission");
+});
+
+test("agent feedback validates before persistence", () => {
+  const result = validateAiFeedback({
+    sessionId: "session_123",
+    userId: "user_123",
+    modality: "speaking",
+    transcript: "I solve product problems.",
+    scores: {
+      fluency: 72,
+      pronunciation: 70,
+      naturalness: 68,
+      grammar: 80
+    },
+    weaknesses: [
+      {
+        id: "weakness_123",
+        kind: "speaking_latency",
+        label: "Slow first response",
+        status: "active"
+      }
+    ],
+    suggestedAnswer: "I usually work through product problems with the team."
+  });
+
+  assert.equal(result.ok, true);
+});
+
+test("invalid agent feedback returns recoverable validation error", () => {
+  const result = validateAiFeedback({
+    sessionId: "session_123",
+    userId: "user_123",
+    modality: "speaking",
+    transcript: "I solve product problems.",
+    scores: {
+      fluency: 120,
+      pronunciation: 70,
+      naturalness: 68,
+      grammar: 80
+    },
+    weaknesses: [],
+    suggestedAnswer: "I usually work through product problems with the team."
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "validation_error");
+});
+
+test("speech adapter inputs validate", () => {
+  assert.equal(validateTtsInput({ text: "What are you up to?", format: "mp3" }).ok, true);
+  assert.equal(validateSttInput({ audioUrl: "https://example.com/audio.webm", language: "en" }).ok, true);
+  assert.equal(validateTtsInput({ text: "" }).ok, false);
+  assert.equal(validateSttInput({ language: "en" }).ok, false);
 });

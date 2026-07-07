@@ -9,9 +9,10 @@ import {
 } from "@english-bootcamp/contracts";
 import { persistCalibrationResult } from "./calibration.ts";
 import { createDashboardFromRepository } from "./dashboard.ts";
+import { handleAiRoute, type AiEnv } from "./ai.ts";
 import { createRepository } from "./repository.ts";
 
-type Env = {
+type Env = AiEnv & {
   DB?: D1Database;
 };
 
@@ -42,6 +43,11 @@ export default {
 
     if (url.pathname === "/health") {
       return json({ ok: true, service: "english-bootcamp-api", contractVersion: CONTRACT_VERSION });
+    }
+
+    const aiResponse = await handleAiRoute(request, env);
+    if (aiResponse) {
+      return aiResponse;
     }
 
     if (url.pathname === "/contracts/sample-plan") {
@@ -102,4 +108,5 @@ export default {
 
 export { persistCalibrationResult } from "./calibration.ts";
 export { createDashboardFromRepository } from "./dashboard.ts";
+export { handleAiRoute } from "./ai.ts";
 export { createRepository } from "./repository.ts";
