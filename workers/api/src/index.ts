@@ -1,5 +1,9 @@
 import { CONTRACT_VERSION, createSampleDailyPlan, type AgentResponse, type DailyPlan } from "@english-bootcamp/contracts";
 
+type Env = {
+  DB?: D1Database;
+};
+
 function json<T>(body: T, init: ResponseInit = {}) {
   return Response.json(body, {
     headers: {
@@ -11,7 +15,7 @@ function json<T>(body: T, init: ResponseInit = {}) {
 }
 
 export default {
-  fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
 
     if (url.pathname === "/health") {
@@ -30,5 +34,6 @@ export default {
 
     return json({ ok: false, error: "Not found" }, { status: 404 });
   }
-} satisfies ExportedHandler;
+} satisfies ExportedHandler<Env>;
 
+export { createRepository } from "./repository";
