@@ -48,6 +48,36 @@ export type ProgressDay = {
   speakingScore: number;
 };
 
+export type ListeningExercise = {
+  id: string;
+  userId: string;
+  title: string;
+  transcript: string;
+  targetPhrase: string;
+  meaning: string;
+  context: "work" | "life";
+};
+
+export type ListeningChunkDiagnosis = {
+  phrase: string;
+  evidence: string;
+  reason: string;
+  nextAction: string;
+  severity: number;
+};
+
+export type ListeningDiagnosis = {
+  exerciseId: string;
+  userId: string;
+  transcript: string;
+  userRecall: string;
+  missedChunks: ListeningChunkDiagnosis[];
+};
+
+export type ListeningCompletionInput = ListeningDiagnosis & {
+  sessionId: string;
+};
+
 export type DashboardState = {
   userId: string;
   date: string;
@@ -274,6 +304,41 @@ export function createCalibrationResult(input: CalibrationInput, date = "2026-07
       averageLatencyMs: input.microphoneStatus === "denied" ? 0 : 1800
     },
     plan: createSampleDailyPlan(userId, date)
+  };
+}
+
+export function createListeningExercise(userId: string, date = "2026-07-07"): ListeningExercise {
+  return {
+    id: `listening-${date}`,
+    userId,
+    title: "Quick work update",
+    transcript: "I was trying to figure out why the plan changed, but it turns out the client just moved the deadline.",
+    targetPhrase: "figure out",
+    meaning: "understand or solve something",
+    context: "work"
+  };
+}
+
+export function diagnoseListeningRecall(exercise: ListeningExercise, userRecall: string): ListeningDiagnosis {
+  const normalizedRecall = userRecall.toLowerCase();
+  const missedTargetPhrase = !normalizedRecall.includes(exercise.targetPhrase.toLowerCase());
+
+  return {
+    exerciseId: exercise.id,
+    userId: exercise.userId,
+    transcript: exercise.transcript,
+    userRecall,
+    missedChunks: missedTargetPhrase
+      ? [
+          {
+            phrase: exercise.targetPhrase,
+            evidence: exercise.transcript,
+            reason: `"${exercise.targetPhrase}" is a chunk. Trying to translate each word slows down real listening.`,
+            nextAction: `Review and reuse "${exercise.targetPhrase}" in one spoken answer today.`,
+            severity: 3
+          }
+        ]
+      : []
   };
 }
 

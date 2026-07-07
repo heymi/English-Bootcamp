@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   CONTRACT_VERSION,
   createCalibrationResult,
+  createListeningExercise,
   createRuleBasedDashboard,
   createSampleDailyPlan,
+  diagnoseListeningRecall,
   validateAiFeedback,
   validateSttInput,
   validateTtsInput
@@ -175,4 +177,21 @@ test("speech adapter inputs validate", () => {
   assert.equal(validateSttInput({ audioUrl: "https://example.com/audio.webm", language: "en" }).ok, true);
   assert.equal(validateTtsInput({ text: "" }).ok, false);
   assert.equal(validateSttInput({ language: "en" }).ok, false);
+});
+
+test("listening exercise diagnoses missed chunks", () => {
+  const exercise = createListeningExercise("user_123", "2026-07-07");
+  const diagnosis = diagnoseListeningRecall(exercise, "The client changed the deadline.");
+
+  assert.equal(exercise.targetPhrase, "figure out");
+  assert.equal(diagnosis.missedChunks.length, 1);
+  assert.equal(diagnosis.missedChunks[0]?.phrase, "figure out");
+  assert.match(diagnosis.missedChunks[0]?.reason ?? "", /chunk/);
+});
+
+test("listening exercise has no missed chunk when recall includes the target phrase", () => {
+  const exercise = createListeningExercise("user_123", "2026-07-07");
+  const diagnosis = diagnoseListeningRecall(exercise, "They tried to figure out why the deadline moved.");
+
+  assert.equal(diagnosis.missedChunks.length, 0);
 });
