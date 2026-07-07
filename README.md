@@ -14,7 +14,7 @@ npm --workspace @english-bootcamp/api run db:smoke
 
 Workspace layout:
 
-- `apps/web`: Next.js desktop web app
+- `apps/web`: Vite React desktop web app
 - `workers/api`: Cloudflare Worker API
 - `packages/contracts`: shared TypeScript contracts
 

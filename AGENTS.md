@@ -12,7 +12,7 @@ today's plan -> listening/speaking task -> voice interaction -> AI feedback -> p
 
 ## Current Architecture Direction
 
-- Desktop: Next.js web app first.
+- Desktop: Vite React web app first.
 - iOS: Expo app after the web training loop is proven.
 - Backend: Cloudflare Workers.
 - Database: Cloudflare D1 for structured training data.
@@ -42,4 +42,3 @@ Use the default mattpocock/skills triage vocabulary. See `docs/agents/triage-lab
 ### Domain docs
 
 This is a single-context repo. See `docs/agents/domain.md`.
-

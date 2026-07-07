@@ -117,7 +117,7 @@ Goal:
 
 Build:
 
-- Next.js web shell
+- Vite React web shell
 - Dashboard skeleton
 - Cloudflare Worker API skeleton
 - D1 schema and migrations
