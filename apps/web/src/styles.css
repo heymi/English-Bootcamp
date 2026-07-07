@@ -94,7 +94,9 @@ button:disabled {
 .permission-row,
 .task-row,
 .summary,
-.baseline {
+.baseline,
+.focus-grid,
+.active-task {
   border-top: 1px solid #d2d2d7;
 }
 
@@ -117,7 +119,8 @@ button:disabled {
 }
 
 .summary,
-.baseline {
+.baseline,
+.focus-grid {
   display: grid;
   gap: 16px;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -127,6 +130,32 @@ button:disabled {
 
 .baseline {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.focus-grid span,
+.active-task span {
+  color: #6e6e73;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.active-task {
+  margin-top: 28px;
+  max-width: 640px;
+  padding-top: 18px;
+}
+
+.active-task p {
+  color: #424245;
+  line-height: 1.5;
+  margin: 8px 0 16px;
 }
 
 @media (max-width: 720px) {

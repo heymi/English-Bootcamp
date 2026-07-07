@@ -8,11 +8,23 @@ export type TrainingTask = {
   targetWeakness: WeaknessTarget;
 };
 
+export type WeaknessKind =
+  | "baseline_unknown"
+  | "microphone_permission"
+  | "phrase_due"
+  | "chunk_not_recognized"
+  | "speaking_latency";
+
 export type WeaknessTarget = {
   id: string | null;
-  kind: "baseline_unknown" | "microphone_permission";
+  kind: WeaknessKind;
   label: string;
   status: "unknown" | "active";
+};
+
+export type PlannedTrainingTask = TrainingTask & {
+  source: "baseline" | "phrase" | "weakness";
+  status: "pending" | "complete";
 };
 
 export type DailyPlan = {
@@ -20,6 +32,41 @@ export type DailyPlan = {
   date: string;
   totalMinutes: number;
   tasks: TrainingTask[];
+};
+
+export type PhrasePlanSignal = {
+  id: string;
+  phrase: string;
+  due: boolean;
+  status: "new" | "weak" | "review" | "stable";
+};
+
+export type ProgressDay = {
+  date: string;
+  trainingMinutes: number;
+  listeningScore: number;
+  speakingScore: number;
+};
+
+export type DashboardState = {
+  userId: string;
+  date: string;
+  currentLevel: CalibrationInput["level"];
+  dailyMinutes: number;
+  streakDay: number;
+  plan: DailyPlan & { tasks: PlannedTrainingTask[] };
+  topWeaknesses: WeaknessTarget[];
+  sevenDayBaseline: ProgressDay[];
+};
+
+export type PlannerInput = {
+  calibration: CalibrationResult;
+  date?: string;
+  completedTaskIds?: string[];
+  duePhrases?: PhrasePlanSignal[];
+  activeWeaknesses?: WeaknessTarget[];
+  progressDays?: ProgressDay[];
+  streakDay?: number;
 };
 
 export type CalibrationInput = {
@@ -115,4 +162,111 @@ export function createSampleDailyPlan(userId: string, date = "2026-07-07"): Dail
     totalMinutes: tasks.reduce((sum, task) => sum + task.durationMinutes, 0),
     tasks
   };
+}
+
+export function createRuleBasedDashboard(input: PlannerInput): DashboardState {
+  const date = input.date ?? input.calibration.user.startDate;
+  const completedTaskIds = new Set(input.completedTaskIds ?? []);
+  const duePhrases = (input.duePhrases ?? []).filter((phrase) => phrase.due);
+  const topWeaknesses =
+    input.activeWeaknesses && input.activeWeaknesses.length > 0
+      ? input.activeWeaknesses.slice(0, 3)
+      : [input.calibration.baseline.initialWeakness];
+  const tasks: PlannedTrainingTask[] = [];
+
+  for (const phrase of duePhrases.slice(0, 1)) {
+    tasks.push(toPlannedTask(
+      {
+        id: `phrase-${phrase.id}`,
+        type: "phrase-review",
+        title: `Activate "${phrase.phrase}"`,
+        durationMinutes: 5,
+        targetWeakness: {
+          id: phrase.id,
+          kind: "phrase_due",
+          label: phrase.status === "weak" ? "Weak phrase due" : "Phrase due",
+          status: "active"
+        }
+      },
+      "phrase",
+      completedTaskIds
+    ));
+  }
+
+  for (const weakness of topWeaknesses.slice(0, 1)) {
+    tasks.push(toPlannedTask(
+      {
+        id: `weakness-${weakness.kind}`,
+        type: weakness.kind === "speaking_latency" || weakness.kind === "microphone_permission" ? "speaking" : "listening",
+        title: weakness.kind === "baseline_unknown" ? "Find today's weak spot" : `Train ${weakness.label}`,
+        durationMinutes: 10,
+        targetWeakness: weakness
+      },
+      "weakness",
+      completedTaskIds
+    ));
+  }
+
+  for (const task of input.calibration.plan.tasks) {
+    if (sumTaskMinutes(tasks) >= input.calibration.user.dailyMinutes) {
+      break;
+    }
+
+    if (tasks.some((plannedTask) => plannedTask.id === task.id)) {
+      continue;
+    }
+
+    tasks.push(toPlannedTask(task, "baseline", completedTaskIds));
+  }
+
+  return {
+    userId: input.calibration.user.id,
+    date,
+    currentLevel: input.calibration.user.currentLevel,
+    dailyMinutes: input.calibration.user.dailyMinutes,
+    streakDay: input.streakDay ?? 1,
+    plan: {
+      userId: input.calibration.user.id,
+      date,
+      totalMinutes: sumTaskMinutes(tasks),
+      tasks
+    },
+    topWeaknesses,
+    sevenDayBaseline: input.progressDays ?? createEmptySevenDayBaseline(date)
+  };
+}
+
+function toPlannedTask(
+  task: TrainingTask,
+  source: PlannedTrainingTask["source"],
+  completedTaskIds: Set<string>
+): PlannedTrainingTask {
+  return {
+    ...task,
+    source,
+    status: completedTaskIds.has(task.id) ? "complete" : "pending"
+  };
+}
+
+function sumTaskMinutes(tasks: Pick<TrainingTask, "durationMinutes">[]) {
+  return tasks.reduce((sum, task) => sum + task.durationMinutes, 0);
+}
+
+export function createSevenDayDateKeys(date: string): string[] {
+  const endDate = new Date(`${date}T00:00:00.000Z`);
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(endDate);
+    day.setUTCDate(endDate.getUTCDate() - (6 - index));
+    return day.toISOString().slice(0, 10);
+  });
+}
+
+function createEmptySevenDayBaseline(date: string): ProgressDay[] {
+  return createSevenDayDateKeys(date).map((day) => ({
+    date: day,
+    trainingMinutes: 0,
+    listeningScore: 0,
+    speakingScore: 0
+  }));
 }

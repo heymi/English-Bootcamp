@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONTRACT_VERSION, createCalibrationResult, createSampleDailyPlan } from "./index.ts";
+import { CONTRACT_VERSION, createCalibrationResult, createRuleBasedDashboard, createSampleDailyPlan } from "./index.ts";
 
 test("sample daily plan starts the baseline training loop", () => {
   const plan = createSampleDailyPlan("user_123", "2026-07-07");
@@ -54,4 +54,64 @@ test("first-run calibration keeps permission denial recoverable", () => {
   assert.equal(result.baseline.initialWeakness.label, "Microphone permission");
   assert.equal(result.baseline.initialWeakness.kind, "microphone_permission");
   assert.equal(result.baseline.averageLatencyMs, 0);
+});
+
+test("rule-based dashboard prioritizes due phrases and active weaknesses", () => {
+  const calibration = createCalibrationResult(
+    {
+      level: "intermediate",
+      dailyMinutes: 25,
+      goal: "work",
+      microphoneStatus: "granted"
+    },
+    "2026-07-07"
+  );
+  const dashboard = createRuleBasedDashboard({
+    calibration,
+    activeWeaknesses: [
+      {
+        id: "weakness_1",
+        kind: "chunk_not_recognized",
+        label: "Missed common chunks",
+        status: "active"
+      }
+    ],
+    completedTaskIds: ["phrase-phrase_1"],
+    duePhrases: [
+      {
+        id: "phrase_1",
+        phrase: "figure out",
+        due: true,
+        status: "weak"
+      }
+    ]
+  });
+
+  assert.equal(dashboard.plan.totalMinutes, 25);
+  assert.deepEqual(
+    dashboard.plan.tasks.map((task) => task.source),
+    ["phrase", "weakness", "baseline"]
+  );
+  assert.equal(dashboard.plan.tasks[0]?.status, "complete");
+  assert.equal(dashboard.plan.tasks[1]?.targetWeakness.kind, "chunk_not_recognized");
+  assert.equal(dashboard.topWeaknesses[0]?.label, "Missed common chunks");
+});
+
+test("rule-based dashboard handles day-one empty states", () => {
+  const calibration = createCalibrationResult(
+    {
+      level: "simple",
+      dailyMinutes: 20,
+      goal: "mixed",
+      microphoneStatus: "denied"
+    },
+    "2026-07-07"
+  );
+  const dashboard = createRuleBasedDashboard({ calibration });
+
+  assert.equal(dashboard.streakDay, 1);
+  assert.equal(dashboard.sevenDayBaseline.length, 7);
+  assert.equal(dashboard.sevenDayBaseline[6]?.date, "2026-07-07");
+  assert.equal(dashboard.topWeaknesses[0]?.kind, "microphone_permission");
+  assert.equal(dashboard.plan.tasks.find((task) => task.status === "pending")?.id, "weakness-microphone_permission");
 });
