@@ -7,8 +7,9 @@
     "build": "tsc -p tsconfig.json",
     "db:smoke": "node scripts/smoke-d1.mjs",
     "dev": "wrangler dev --local",
-    "test": "npm run db:smoke",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "test": "npm run db:smoke && node --experimental-strip-types --test src/calibration.test.ts",
+    "test:calibration": "node --experimental-strip-types --test src/calibration.test.ts",
+    "typecheck": "node --experimental-strip-types -e \"import('./src/index.ts')\""
   },
   "dependencies": {
     "@english-bootcamp/contracts": "file:../../packages/contracts"

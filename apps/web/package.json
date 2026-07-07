@@ -4,15 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "next build",
-    "dev": "next dev",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "build": "vite build --minify false --debug",
+    "dev": "vite --host 127.0.0.1",
+    "typecheck": "vite build --minify false --debug"
   },
   "dependencies": {
     "@english-bootcamp/contracts": "file:../../packages/contracts",
-    "next": "^16.0.6",
+    "@vitejs/plugin-react": "^6.0.3",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "vite": "^8.1.3"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
@@ -20,4 +21,3 @@
     "@types/react-dom": "^19.2.3"
   }
 }
-

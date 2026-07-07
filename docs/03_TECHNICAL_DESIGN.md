@@ -2,7 +2,7 @@
 
 Product: English Bootcamp
 Platform: desktop Web first, Expo iOS later
-Client: Next.js web first; Expo consumes the same API later
+Client: Vite React web first; Expo consumes the same API later
 Storage: Cloudflare D1 for structured data; Cloudflare R2 for audio
 AI: LLM API through thin gateway
 
@@ -41,7 +41,7 @@ EnglishBootcampApp
 
 Use:
 
-- Next.js for desktop web
+- Vite React for desktop web
 - Expo for iOS after the web loop is stable
 - TypeScript
 - shared validation schemas

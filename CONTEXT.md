@@ -65,7 +65,7 @@ The system that aggregates failures and selects what tomorrow's training should 
 
 ### Web First
 
-The desktop/computer experience is implemented first as a Next.js web app.
+The desktop/computer experience is implemented first as a Vite React web app.
 
 ### Expo Ready
 
@@ -78,4 +78,3 @@ Workers, D1, and R2 are the default backend stack for MVP.
 ### Speech Provider
 
 A replaceable backend adapter for TTS or STT. The client should not call provider APIs directly.
-

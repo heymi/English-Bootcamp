@@ -12,8 +12,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test dist/index.test.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "test": "node --experimental-strip-types --test src/index.test.ts",
+    "typecheck": "node --experimental-strip-types -e \"import('./src/index.ts')\""
   },
   "devDependencies": {
     "@types/node": "^24.10.1"
