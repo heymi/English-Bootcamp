@@ -11,6 +11,7 @@ import { persistCalibrationResult } from "./calibration.ts";
 import { createDashboardFromRepository } from "./dashboard.ts";
 import { handleAiRoute, type AiEnv } from "./ai.ts";
 import { createListeningScriptResponse, persistListeningCompletion, validateListeningCompletion } from "./listening.ts";
+import { getPhraseBrainItem, listPhraseBrain, reviewPhrase, validatePhraseReview } from "./phraseBrain.ts";
 import { createRepository } from "./repository.ts";
 import { createSpeakingPromptResponse, persistSpeakingCompletion, validateSpeakingCompletion } from "./speaking.ts";
 
@@ -100,6 +101,47 @@ export default {
       return json(response);
     }
 
+    if (url.pathname === "/phrases" && request.method === "GET") {
+      if (!env.DB) {
+        return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
+      }
+
+      const userId = url.searchParams.get("userId");
+      if (!userId) {
+        return json({ ok: false, error: "Missing userId" }, { status: 400 });
+      }
+
+      return json(await listPhraseBrain(createRepository(env.DB), userId));
+    }
+
+    if (url.pathname.startsWith("/phrases/") && request.method === "GET") {
+      if (!env.DB) {
+        return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
+      }
+
+      const phraseId = decodeURIComponent(url.pathname.replace("/phrases/", ""));
+      const response = await getPhraseBrainItem(createRepository(env.DB), phraseId);
+      return json(response, { status: response.ok ? 200 : 404 });
+    }
+
+    if (url.pathname === "/phrases/review" && request.method === "POST") {
+      const payload = await readJson(request);
+      if (!payload.ok) {
+        return json(payload, { status: 400 });
+      }
+
+      const validation = validatePhraseReview(payload.data);
+      if (!validation.ok) {
+        return json(validation, { status: 422 });
+      }
+
+      if (!env.DB) {
+        return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
+      }
+
+      return json(await reviewPhrase(createRepository(env.DB), validation.data, new Date().toISOString()));
+    }
+
     if (url.pathname === "/listening/script" && request.method === "GET") {
       const userId = url.searchParams.get("userId") ?? "demo-user";
       return json(createListeningScriptResponse(userId, url.searchParams.get("date") ?? undefined));
@@ -120,7 +162,7 @@ export default {
         return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
       }
 
-      const persisted = await persistListeningCompletion(createRepository(env.DB), validation.data);
+      const persisted = await persistListeningCompletion(createRepository(env.DB), validation.data, new Date().toISOString());
       return json({
         ok: true,
         data: persisted
@@ -147,7 +189,7 @@ export default {
         return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
       }
 
-      const persisted = await persistSpeakingCompletion(createRepository(env.DB), validation.data);
+      const persisted = await persistSpeakingCompletion(createRepository(env.DB), validation.data, new Date().toISOString());
       return json({
         ok: true,
         data: persisted

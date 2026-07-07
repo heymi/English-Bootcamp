@@ -11,6 +11,7 @@ test("persists speaking result and phrase candidates", async () => {
   const records: unknown[] = [];
   const phrases: unknown[] = [];
   const sessions: unknown[] = [];
+  const weaknesses: unknown[] = [];
   const repository = {
     async getTrainingSession() {
       return null;
@@ -26,6 +27,13 @@ test("persists speaking result and phrase candidates", async () => {
     async upsertPhraseMemory(phrase: unknown) {
       phrases.push(phrase);
       return phrase;
+    },
+    async getWeaknessProfile() {
+      return null;
+    },
+    async upsertWeaknessProfile(weakness: unknown) {
+      weaknesses.push(weakness);
+      return weakness;
     }
   };
   const prompt = createSpeakingPrompt("user_123", "2026-07-07");
@@ -40,9 +48,11 @@ test("persists speaking result and phrase candidates", async () => {
   assert.equal(sessions.length, 1);
   assert.equal(records.length, 1);
   assert.equal(phrases.length, 1);
+  assert.equal(weaknesses.length, 1);
   assert.match(JSON.stringify(sessions[0]), /speaking/);
   assert.match(JSON.stringify(records[0]), /improvedAnswer/);
   assert.match(JSON.stringify(phrases[0]), /what I usually do is/);
+  assert.match(JSON.stringify(weaknesses[0]), /Slow first response/);
 });
 
 test("validates speaking completion payloads", () => {
@@ -77,6 +87,50 @@ test("persists dynamic speaking sessions through the repository schema", async (
   assert.equal((await repository.getSpeakingRecord("user_123-weakness-speaking_latency-speaking-record"))?.fluencyScore, evaluation.scores.fluency);
   assert.equal((await repository.getPhraseMemory("user_123-phrase-what-i-usually-do-is"))?.source, "speaking");
 
+  db.close();
+});
+
+test("repository weights real speaking weaknesses ahead of tied calibration weakness", async () => {
+  const db = createSqliteD1Database();
+  const repository = createRepository(db as never);
+
+  await repository.createUser({
+    id: "user_123",
+    nativeLanguage: "zh-CN",
+    targetAccent: "mixed",
+    currentLevel: "intermediate",
+    dailyMinutes: 25,
+    startDate: "2026-07-07",
+    createdAt: "2026-07-07T00:00:00.000Z"
+  });
+  await repository.upsertWeaknessProfile({
+    id: "user_123-initial-weakness",
+    userId: "user_123",
+    category: "speaking",
+    type: "microphone_permission",
+    label: "Microphone permission",
+    evidenceCount: 1,
+    severity: 3,
+    lastSeenAt: "2026-07-07T00:00:00.000Z",
+    nextTrainingAt: "2026-07-07T00:00:00.000Z",
+    status: "active"
+  });
+  await repository.upsertWeaknessProfile({
+    id: "user_123-weakness-speaking-latency",
+    userId: "user_123",
+    category: "speaking",
+    type: "speaking_latency",
+    label: "Slow first response",
+    evidenceCount: 1,
+    severity: 3,
+    lastSeenAt: "2026-07-07T00:00:00.000Z",
+    nextTrainingAt: "2026-07-07T00:00:00.000Z",
+    status: "active"
+  });
+
+  const weaknesses = await repository.listActiveWeaknessProfiles("user_123", 2);
+
+  assert.equal(weaknesses[0]?.type, "speaking_latency");
   db.close();
 });
 

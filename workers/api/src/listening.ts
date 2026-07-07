@@ -37,6 +37,25 @@ export async function persistListeningCompletion(
     });
   }
 
+  if (completion.missedChunks.length > 0) {
+    const weaknessId = `${completion.userId}-weakness-chunk-not-recognized`;
+    const existingWeakness = await repository.getWeaknessProfile(weaknessId);
+    const evidenceCount = (existingWeakness?.evidenceCount ?? 0) + completion.missedChunks.length;
+
+    await repository.upsertWeaknessProfile({
+      id: weaknessId,
+      userId: completion.userId,
+      category: "listening",
+      type: "chunk_not_recognized",
+      label: "Missed spoken chunks",
+      evidenceCount,
+      severity: Math.min(5, Math.max(3, evidenceCount)),
+      lastSeenAt: now,
+      nextTrainingAt: now,
+      status: "active"
+    });
+  }
+
   for (const chunk of completion.missedChunks) {
     const phraseId = `${completion.userId}-phrase-${slugify(chunk.phrase)}`;
     const failureId = `${completion.sessionId}-failure-${slugify(chunk.phrase)}`;

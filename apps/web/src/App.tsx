@@ -11,6 +11,7 @@ import {
   type DashboardState,
   type ListeningDiagnosis,
   type ListeningExercise,
+  type PhraseBrainItem,
   type PhrasePlanSignal,
   type PlannedTrainingTask,
   type SpeakingEvaluation,
@@ -42,6 +43,7 @@ export function App() {
   const [syncState, setSyncState] = useState<SyncState>("idle");
   const [completedTaskIds, setCompletedTaskIds] = useState<string[]>([]);
   const [phraseSignals, setPhraseSignals] = useState<PhrasePlanSignal[]>([]);
+  const [phraseBrainItems, setPhraseBrainItems] = useState<PhraseBrainItem[]>([]);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [listeningExercise, setListeningExercise] = useState<ListeningExercise | null>(null);
   const [listeningLabState, setListeningLabState] = useState<ListeningLabState>("ready");
@@ -79,6 +81,7 @@ export function App() {
   const dashboard = remoteDashboard ? mergeCompletedTaskIds(remoteDashboard, completedTaskIds) : localDashboard;
   const firstPendingTask = dashboard?.plan.tasks.find((task) => task.status === "pending") ?? null;
   const activeTask = dashboard?.plan.tasks.find((task) => task.id === activeTaskId) ?? null;
+  const phraseBrain = phraseBrainItems.length > 0 ? phraseBrainItems : toLocalPhraseBrainItems(result?.user.id ?? "local-user", phraseSignals);
 
   useEffect(() => {
     if (!result) {
@@ -86,6 +89,11 @@ export function App() {
     }
 
     void loadRemoteDashboard(result.user.id).then(setRemoteDashboard);
+    void loadPhraseBrain(result.user.id).then((phrases) => {
+      if (phrases) {
+        setPhraseBrainItems(phrases);
+      }
+    });
   }, [result]);
 
   useEffect(() => {
@@ -175,6 +183,7 @@ export function App() {
     setRemoteDashboard(null);
     setCompletedTaskIds([]);
     setPhraseSignals([]);
+    setPhraseBrainItems([]);
     setActiveTaskId(null);
     setSyncState("syncing");
 
@@ -182,7 +191,14 @@ export function App() {
     setSyncState(synced ? "synced" : "local-only");
   }
 
-  function completeTask(task: PlannedTrainingTask) {
+  async function completeTask(task: PlannedTrainingTask) {
+    if (task.type === "phrase-review" && task.targetWeakness.id) {
+      const phrase = phraseBrain.find((item) => item.id === task.targetWeakness.id);
+      if (phrase) {
+        await reviewPhrase(phrase);
+      }
+    }
+
     const nextCompletedTaskIds = Array.from(new Set([...completedTaskIds, task.id]));
 
     window.localStorage.setItem(completedTaskIdsKey, JSON.stringify(nextCompletedTaskIds));
@@ -231,7 +247,9 @@ export function App() {
 
     if (saveOutcome === "remote-saved" && result) {
       const nextRemoteDashboard = await loadRemoteDashboard(result.user.id);
+      const nextPhraseBrain = await loadPhraseBrain(result.user.id);
       setRemoteDashboard(nextRemoteDashboard);
+      setPhraseBrainItems(nextPhraseBrain ?? []);
     } else {
       setRemoteDashboard(null);
     }
@@ -339,12 +357,37 @@ export function App() {
 
     if (saveOutcome === "remote-saved" && result) {
       const nextRemoteDashboard = await loadRemoteDashboard(result.user.id);
+      const nextPhraseBrain = await loadPhraseBrain(result.user.id);
       setRemoteDashboard(nextRemoteDashboard);
+      setPhraseBrainItems(nextPhraseBrain ?? []);
     } else {
       setRemoteDashboard(null);
     }
 
     setSpeakingSaveState(saveOutcome === "local-only" ? "local-only" : "saved");
+  }
+
+  async function reviewPhrase(item: PhraseBrainItem) {
+    const reviewed = await reviewPhraseRemote(item.id, "success");
+    const nextPhraseSignals = phraseSignals.map((signal) => (
+      signal.id === item.id
+        ? { ...signal, due: false, status: "stable" as const }
+        : signal
+    ));
+
+    window.localStorage.setItem(phraseSignalsKey, JSON.stringify(nextPhraseSignals));
+    setPhraseSignals(nextPhraseSignals);
+
+    if (reviewed) {
+      setPhraseBrainItems((items) => items.map((phrase) => phrase.id === reviewed.id ? reviewed : phrase));
+
+      if (result) {
+        setRemoteDashboard(await loadRemoteDashboard(result.user.id));
+      }
+    } else {
+      setPhraseBrainItems((items) => items.map((phrase) => phrase.id === item.id ? { ...phrase, status: "stable" } : phrase));
+      setRemoteDashboard(null);
+    }
   }
 
   if (result && dashboard) {
@@ -393,6 +436,28 @@ export function App() {
               <span>{task.durationMinutes} min</span>
             </div>
           ))}
+        </section>
+
+        <section aria-label="Phrase Brain">
+          <div className="section-heading">
+            <span>Phrase Brain</span>
+            <strong>{phraseBrain.length} saved chunks</strong>
+          </div>
+          {phraseBrain.slice(0, 5).map((phrase) => (
+            <div className="phrase-row" key={phrase.id}>
+              <div>
+                <strong>{phrase.phrase}</strong>
+                <span>{phrase.source} / {phrase.status} / review {shortDate(phrase.nextReviewAt)}</span>
+                <p>{phrase.meaning}</p>
+              </div>
+              <button className="secondary" onClick={() => void reviewPhrase(phrase)}>
+                Review
+              </button>
+            </div>
+          ))}
+          {phraseBrain.length === 0 ? (
+            <p className="empty-state">Saved chunks will appear after listening or speaking sessions.</p>
+          ) : null}
         </section>
 
         <div className="actions">
@@ -460,7 +525,7 @@ export function App() {
                       Retry save
                     </button>
                   ) : (
-                    <button className="primary" disabled={!canCompleteListening(listeningSaveState)} onClick={() => completeTask(activeTask)}>
+                    <button className="primary" disabled={!canCompleteListening(listeningSaveState)} onClick={() => void completeTask(activeTask)}>
                       Save and complete
                     </button>
                   )}
@@ -555,7 +620,7 @@ export function App() {
                       Retry save
                     </button>
                   ) : (
-                    <button className="primary" disabled={!canCompleteSpeaking(speakingSaveState)} onClick={() => completeTask(activeTask)}>
+                    <button className="primary" disabled={!canCompleteSpeaking(speakingSaveState)} onClick={() => void completeTask(activeTask)}>
                       Save and complete
                     </button>
                   )}
@@ -571,7 +636,7 @@ export function App() {
             <span>Now training</span>
             <strong>{activeTask.title}</strong>
             <p>{activeTask.targetWeakness.label}</p>
-            <button className="secondary" onClick={() => completeTask(activeTask)}>
+            <button className="secondary" onClick={() => void completeTask(activeTask)}>
               Mark complete
             </button>
           </section>
@@ -737,6 +802,10 @@ function canCompleteSpeaking(saveState: SpeakingSaveState) {
   return saveState === "saved" || saveState === "local-only";
 }
 
+function shortDate(value: string) {
+  return value.slice(5, 10);
+}
+
 function mergeCompletedTaskIds(dashboard: DashboardState, completedTaskIds: string[]): DashboardState {
   const completedIds = new Set(completedTaskIds);
 
@@ -768,6 +837,22 @@ function phraseSignalsFromCandidates(userId: string, candidates: SpeakingPhraseC
     phrase: candidate.phrase,
     due: true,
     status: "new"
+  }));
+}
+
+function toLocalPhraseBrainItems(userId: string, signals: PhrasePlanSignal[]): PhraseBrainItem[] {
+  return signals.map((signal) => ({
+    id: signal.id,
+    userId,
+    phrase: signal.phrase,
+    meaning: "Saved from your training session.",
+    example: "",
+    source: "manual",
+    recognitionLevel: 1,
+    hearingLevel: 1,
+    usageLevel: 0,
+    status: signal.status,
+    nextReviewAt: signal.due ? "2026-07-07T00:00:00.000Z" : "2026-07-14T00:00:00.000Z"
   }));
 }
 
@@ -848,6 +933,51 @@ async function loadSpeakingPrompt(userId: string) {
     }
 
     const payload = await response.json() as { ok: true; data: SpeakingPrompt } | { ok: false; error: string };
+    return payload.ok ? payload.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadPhraseBrain(userId: string) {
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+  if (!apiBaseUrl) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${apiBaseUrl}/phrases?userId=${encodeURIComponent(userId)}`);
+    if (!response.ok) {
+      return null;
+    }
+
+    const payload = await response.json() as { ok: true; data: PhraseBrainItem[] } | { ok: false; error: string };
+    return payload.ok ? payload.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function reviewPhraseRemote(phraseId: string, outcome: "success" | "fail") {
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+  if (!apiBaseUrl) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${apiBaseUrl}/phrases/review`, {
+      body: JSON.stringify({ phraseId, outcome }),
+      headers: {
+        "Content-Type": "application/json"
+      },
+      method: "POST"
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const payload = await response.json() as { ok: true; data: PhraseBrainItem } | { ok: false; error: string };
     return payload.ok ? payload.data : null;
   } catch {
     return null;

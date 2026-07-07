@@ -8,6 +8,7 @@ test("persists missed listening chunks as phrase memory and listening failures",
   const phrases: unknown[] = [];
   const failures: unknown[] = [];
   const sessions: unknown[] = [];
+  const weaknesses: unknown[] = [];
   const repository = {
     async getTrainingSession() {
       return null;
@@ -23,6 +24,13 @@ test("persists missed listening chunks as phrase memory and listening failures",
     async createListeningFailure(failure: unknown) {
       failures.push(failure);
       return failure;
+    },
+    async getWeaknessProfile() {
+      return null;
+    },
+    async upsertWeaknessProfile(weakness: unknown) {
+      weaknesses.push(weakness);
+      return weakness;
     }
   };
   const exercise = createListeningExercise("user_123", "2026-07-07");
@@ -37,9 +45,11 @@ test("persists missed listening chunks as phrase memory and listening failures",
   assert.equal(sessions.length, 1);
   assert.equal(phrases.length, 1);
   assert.equal(failures.length, 1);
+  assert.equal(weaknesses.length, 1);
   assert.match(JSON.stringify(sessions[0]), /listening/);
   assert.match(JSON.stringify(phrases[0]), /figure out/);
   assert.match(JSON.stringify(failures[0]), /chunk_not_recognized/);
+  assert.match(JSON.stringify(weaknesses[0]), /Missed spoken chunks/);
 });
 
 test("validates listening completion payloads", () => {

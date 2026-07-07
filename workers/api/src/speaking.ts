@@ -52,6 +52,29 @@ export async function persistSpeakingCompletion(
     createdAt: now
   });
 
+  for (const weakness of completion.weaknesses) {
+    if (weakness.kind !== "speaking_latency") {
+      continue;
+    }
+
+    const weaknessId = `${completion.userId}-weakness-speaking-latency`;
+    const existingWeakness = await repository.getWeaknessProfile(weaknessId);
+    const evidenceCount = (existingWeakness?.evidenceCount ?? 0) + 1;
+
+    await repository.upsertWeaknessProfile({
+      id: weaknessId,
+      userId: completion.userId,
+      category: "speaking",
+      type: "speaking_latency",
+      label: "Slow first response",
+      evidenceCount,
+      severity: Math.min(5, Math.max(3, Math.ceil(completion.responseLatencyMs / 1200))),
+      lastSeenAt: now,
+      nextTrainingAt: now,
+      status: "active"
+    });
+  }
+
   const phraseIds: string[] = [];
 
   for (const candidate of completion.phraseCandidates) {

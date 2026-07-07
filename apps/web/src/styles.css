@@ -105,6 +105,7 @@ button:disabled {
 
 .permission-row,
 .task-row,
+.phrase-row,
 .summary,
 .baseline,
 .focus-grid,
@@ -113,7 +114,8 @@ button:disabled {
 }
 
 .permission-row,
-.task-row {
+.task-row,
+.phrase-row {
   align-items: center;
   display: grid;
   gap: 16px;
@@ -123,11 +125,31 @@ button:disabled {
 
 .permission-row span,
 .task-row span,
+.phrase-row span,
 .summary span,
 .baseline span {
   color: #6e6e73;
   display: block;
   margin-top: 4px;
+}
+
+.section-heading {
+  align-items: baseline;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-top: 28px;
+}
+
+.section-heading span,
+.empty-state {
+  color: #6e6e73;
+}
+
+.phrase-row p {
+  color: #424245;
+  line-height: 1.45;
+  margin: 6px 0 0;
 }
 
 .summary,
@@ -222,6 +244,7 @@ button:disabled {
 
   .permission-row,
   .task-row,
+  .phrase-row,
   .summary,
   .baseline {
     grid-template-columns: 1fr;
