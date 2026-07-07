@@ -41,6 +41,22 @@ export type PhrasePlanSignal = {
   status: "new" | "weak" | "review" | "stable";
 };
 
+export type PhraseBrainItem = {
+  id: string;
+  userId: string;
+  phrase: string;
+  meaning: string;
+  example: string;
+  source: "listening" | "speaking" | "manual";
+  recognitionLevel: number;
+  hearingLevel: number;
+  usageLevel: number;
+  status: PhrasePlanSignal["status"];
+  nextReviewAt: string;
+};
+
+export type PhraseReviewOutcome = "success" | "fail";
+
 export type ProgressDay = {
   date: string;
   trainingMinutes: number;

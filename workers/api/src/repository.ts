@@ -445,6 +445,21 @@ export function createRepository(db: D1Database) {
       return row ? toPhraseMemory(row) : null;
     },
 
+    async listPhraseMemory(userId: string, limit = 50) {
+      const rows = await db
+        .prepare(`
+          SELECT *
+          FROM phrase_memory
+          WHERE user_id = ?
+          ORDER BY next_review_at ASC, updated_at DESC
+          LIMIT ?
+        `)
+        .bind(userId, limit)
+        .all<PhraseMemoryRow>();
+
+      return rows.results.map(toPhraseMemory);
+    },
+
     async listDuePhraseMemory(userId: string, date: string, limit = 3) {
       const rows = await db
         .prepare(`
@@ -578,7 +593,14 @@ export function createRepository(db: D1Database) {
           FROM weakness_profiles
           WHERE user_id = ?
             AND status = 'active'
-          ORDER BY severity DESC, evidence_count DESC, last_seen_at DESC
+          ORDER BY
+            (severity * 10)
+              + (evidence_count * 2)
+              + CASE
+                  WHEN type IN ('speaking_latency', 'chunk_not_recognized') THEN 5
+                  ELSE 0
+                END DESC,
+            last_seen_at DESC
           LIMIT ?
         `)
         .bind(userId, limit)
