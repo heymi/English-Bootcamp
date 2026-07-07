@@ -1,0 +1,10 @@
+{
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "english_bootcamp",
+      "database_id": "<created-with-wrangler-d1-create>",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

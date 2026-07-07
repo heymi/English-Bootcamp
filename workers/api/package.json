@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "db:smoke": "node scripts/smoke-d1.mjs",
     "dev": "wrangler dev --local",
+    "test": "npm run db:smoke",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -16,4 +18,3 @@
     "wrangler": "^4.51.0"
   }
 }
-

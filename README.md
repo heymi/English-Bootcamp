@@ -9,6 +9,7 @@ npm install
 npm run verify
 npm run dev:web
 npm run dev:api
+npm --workspace @english-bootcamp/api run db:smoke
 ```
 
 Workspace layout:
@@ -17,5 +18,6 @@ Workspace layout:
 - `workers/api`: Cloudflare Worker API
 - `packages/contracts`: shared TypeScript contracts
 
-MVP direction is recorded in [ADR 0001](docs/adr/0001-mvp-platform-cloudflare-web-expo.md).
+D1 schema lives in `workers/api/migrations`. Use `workers/api/wrangler.d1.example.jsonc` when a real Cloudflare D1 database id is available.
 
+MVP direction is recorded in [ADR 0001](docs/adr/0001-mvp-platform-cloudflare-web-expo.md).
