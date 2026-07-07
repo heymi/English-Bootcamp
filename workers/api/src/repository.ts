@@ -445,6 +445,23 @@ export function createRepository(db: D1Database) {
       return row ? toPhraseMemory(row) : null;
     },
 
+    async listDuePhraseMemory(userId: string, date: string, limit = 3) {
+      const rows = await db
+        .prepare(`
+          SELECT *
+          FROM phrase_memory
+          WHERE user_id = ?
+            AND next_review_at <= ?
+            AND status IN ('new', 'weak', 'review')
+          ORDER BY next_review_at ASC
+          LIMIT ?
+        `)
+        .bind(userId, `${date}T23:59:59.999Z`, limit)
+        .all<PhraseMemoryRow>();
+
+      return rows.results.map(toPhraseMemory);
+    },
+
     async createListeningFailure(failure: ListeningFailureRecord) {
       await db
         .prepare(`
@@ -554,6 +571,22 @@ export function createRepository(db: D1Database) {
       return row ? toWeaknessProfile(row) : null;
     },
 
+    async listActiveWeaknessProfiles(userId: string, limit = 3) {
+      const rows = await db
+        .prepare(`
+          SELECT *
+          FROM weakness_profiles
+          WHERE user_id = ?
+            AND status = 'active'
+          ORDER BY severity DESC, evidence_count DESC, last_seen_at DESC
+          LIMIT ?
+        `)
+        .bind(userId, limit)
+        .all<WeaknessProfileRow>();
+
+      return rows.results.map(toWeaknessProfile);
+    },
+
     async upsertProgress(progress: ProgressRecord) {
       await db
         .prepare(`
@@ -594,6 +627,22 @@ export function createRepository(db: D1Database) {
         .bind(userId, date)
         .first<ProgressRow>();
       return row ? toProgress(row) : null;
+    },
+
+    async listProgressDays(userId: string, startDate: string, endDate: string) {
+      const rows = await db
+        .prepare(`
+          SELECT *
+          FROM progress
+          WHERE user_id = ?
+            AND date >= ?
+            AND date <= ?
+          ORDER BY date ASC
+        `)
+        .bind(userId, startDate, endDate)
+        .all<ProgressRow>();
+
+      return rows.results.map(toProgress);
     }
   };
 }

@@ -8,6 +8,7 @@ import {
   type DailyPlan
 } from "@english-bootcamp/contracts";
 import { persistCalibrationResult } from "./calibration.ts";
+import { createDashboardFromRepository } from "./dashboard.ts";
 import { createRepository } from "./repository.ts";
 
 type Env = {
@@ -53,6 +54,29 @@ export default {
       return json(response);
     }
 
+    if (url.pathname === "/dashboard") {
+      if (!env.DB) {
+        return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
+      }
+
+      const userId = url.searchParams.get("userId");
+      if (!userId) {
+        return json({ ok: false, error: "Missing userId" }, { status: 400 });
+      }
+
+      const dashboard = await createDashboardFromRepository(createRepository(env.DB), userId, url.searchParams.get("date") ?? undefined);
+      if (!dashboard) {
+        return json({ ok: false, error: "User not found" }, { status: 404 });
+      }
+
+      const response: AgentResponse<typeof dashboard> = {
+        ok: true,
+        data: dashboard
+      };
+
+      return json(response);
+    }
+
     if (url.pathname === "/calibration" && request.method === "POST") {
       if (!env.DB) {
         return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
@@ -77,4 +101,5 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 export { persistCalibrationResult } from "./calibration.ts";
+export { createDashboardFromRepository } from "./dashboard.ts";
 export { createRepository } from "./repository.ts";
