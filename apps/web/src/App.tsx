@@ -1,10 +1,15 @@
 import {
   CONTRACT_VERSION,
   createCalibrationResult,
+  createListeningExercise,
   createRuleBasedDashboard,
+  diagnoseListeningRecall,
   type CalibrationInput,
   type CalibrationResult,
   type DashboardState,
+  type ListeningDiagnosis,
+  type ListeningExercise,
+  type PhrasePlanSignal,
   type PlannedTrainingTask
 } from "@english-bootcamp/contracts";
 import { useEffect, useState } from "react";
@@ -12,9 +17,13 @@ import "./styles.css";
 
 const storageKey = "english-bootcamp.calibration";
 const completedTaskIdsKey = "english-bootcamp.completed-task-ids";
+const phraseSignalsKey = "english-bootcamp.phrase-signals";
 
 type PermissionState = "idle" | "requesting" | "granted" | "denied" | "unsupported";
 type SyncState = "idle" | "syncing" | "synced" | "local-only";
+type ListeningLabState = "ready" | "listen" | "recall" | "diagnosis" | "replay";
+type ListeningSaveState = "idle" | "saving" | "saved" | "local-only" | "failed";
+type SaveOutcome = "remote-saved" | "local-only" | "failed";
 
 export function App() {
   const [level, setLevel] = useState<CalibrationInput["level"]>("intermediate");
@@ -25,7 +34,13 @@ export function App() {
   const [remoteDashboard, setRemoteDashboard] = useState<DashboardState | null>(null);
   const [syncState, setSyncState] = useState<SyncState>("idle");
   const [completedTaskIds, setCompletedTaskIds] = useState<string[]>([]);
+  const [phraseSignals, setPhraseSignals] = useState<PhrasePlanSignal[]>([]);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [listeningExercise, setListeningExercise] = useState<ListeningExercise | null>(null);
+  const [listeningLabState, setListeningLabState] = useState<ListeningLabState>("ready");
+  const [listeningRecall, setListeningRecall] = useState("");
+  const [listeningDiagnosis, setListeningDiagnosis] = useState<ListeningDiagnosis | null>(null);
+  const [listeningSaveState, setListeningSaveState] = useState<ListeningSaveState>("idle");
 
   useEffect(() => {
     const saved = window.localStorage.getItem(storageKey);
@@ -37,9 +52,14 @@ export function App() {
     if (savedCompletedTaskIds) {
       setCompletedTaskIds(JSON.parse(savedCompletedTaskIds) as string[]);
     }
+
+    const savedPhraseSignals = window.localStorage.getItem(phraseSignalsKey);
+    if (savedPhraseSignals) {
+      setPhraseSignals(JSON.parse(savedPhraseSignals) as PhrasePlanSignal[]);
+    }
   }, []);
 
-  const localDashboard = result ? createRuleBasedDashboard({ calibration: result, completedTaskIds }) : null;
+  const localDashboard = result ? createRuleBasedDashboard({ calibration: result, completedTaskIds, duePhrases: phraseSignals }) : null;
   const dashboard = remoteDashboard ? mergeCompletedTaskIds(remoteDashboard, completedTaskIds) : localDashboard;
   const firstPendingTask = dashboard?.plan.tasks.find((task) => task.status === "pending") ?? null;
   const activeTask = dashboard?.plan.tasks.find((task) => task.id === activeTaskId) ?? null;
@@ -51,6 +71,31 @@ export function App() {
 
     void loadRemoteDashboard(result.user.id).then(setRemoteDashboard);
   }, [result]);
+
+  useEffect(() => {
+    if (!result || activeTask?.type !== "listening") {
+      return;
+    }
+
+    let cancelled = false;
+    const fallbackExercise = createListeningExercise(result.user.id);
+
+    setListeningExercise(fallbackExercise);
+    setListeningLabState("ready");
+    setListeningRecall("");
+    setListeningDiagnosis(null);
+    setListeningSaveState("idle");
+
+    void loadListeningExercise(result.user.id).then((remoteExercise) => {
+      if (!cancelled && remoteExercise) {
+        setListeningExercise(remoteExercise);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTask?.id, activeTask?.type, result]);
 
   async function requestMicrophone() {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -80,9 +125,11 @@ export function App() {
 
     window.localStorage.setItem(storageKey, JSON.stringify(calibration));
     window.localStorage.removeItem(completedTaskIdsKey);
+    window.localStorage.removeItem(phraseSignalsKey);
     setResult(calibration);
     setRemoteDashboard(null);
     setCompletedTaskIds([]);
+    setPhraseSignals([]);
     setActiveTaskId(null);
     setSyncState("syncing");
 
@@ -96,6 +143,55 @@ export function App() {
     window.localStorage.setItem(completedTaskIdsKey, JSON.stringify(nextCompletedTaskIds));
     setCompletedTaskIds(nextCompletedTaskIds);
     setActiveTaskId(null);
+  }
+
+  async function playListeningAudio(exercise: ListeningExercise, state: ListeningLabState = "listen") {
+    setListeningLabState(state);
+    const playedProviderAudio = await playProviderAudio(exercise.transcript);
+
+    if (!playedProviderAudio) {
+      speakFallback(exercise.transcript);
+    }
+
+    setListeningLabState("recall");
+  }
+
+  async function diagnoseAndSaveListening(task: PlannedTrainingTask, exercise: ListeningExercise) {
+    const diagnosis = diagnoseListeningRecall(exercise, listeningRecall);
+
+    setListeningDiagnosis(diagnosis);
+    setListeningLabState("diagnosis");
+    setListeningSaveState("saving");
+
+    const savedSignals = diagnosis.missedChunks.map((chunk) => ({
+      id: `${exercise.userId}-phrase-${chunk.phrase.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")}`,
+      phrase: chunk.phrase,
+      due: true,
+      status: "weak" as const
+    }));
+    const nextPhraseSignals = mergePhraseSignals(phraseSignals, savedSignals);
+
+    const saveOutcome = await saveListeningCompletion({
+      ...diagnosis,
+      sessionId: task.id
+    });
+
+    if (saveOutcome === "failed") {
+      setListeningSaveState("failed");
+      return;
+    }
+
+    window.localStorage.setItem(phraseSignalsKey, JSON.stringify(nextPhraseSignals));
+    setPhraseSignals(nextPhraseSignals);
+
+    if (saveOutcome === "remote-saved" && result) {
+      const nextRemoteDashboard = await loadRemoteDashboard(result.user.id);
+      setRemoteDashboard(nextRemoteDashboard);
+    } else {
+      setRemoteDashboard(null);
+    }
+
+    setListeningSaveState(saveOutcome === "local-only" ? "local-only" : "saved");
   }
 
   if (result && dashboard) {
@@ -161,7 +257,68 @@ export function App() {
           </button>
         </div>
 
-        {activeTask ? (
+        {activeTask?.type === "listening" && listeningExercise ? (
+          <section className="active-task" aria-label="Listening Lab">
+            <span>Listening Lab / {listeningLabState}</span>
+            <strong>{listeningExercise.title}</strong>
+            <p>{listeningExercise.context} English, one pass first. No subtitles.</p>
+
+            {listeningLabState === "ready" ? (
+              <button className="primary" onClick={() => void playListeningAudio(listeningExercise)}>
+                Play once
+              </button>
+            ) : null}
+
+            {listeningLabState === "recall" ? (
+              <div className="recall-box">
+                <label>
+                  Your recall
+                  <textarea
+                    onChange={(event) => setListeningRecall(event.target.value)}
+                    placeholder="Write what you understood in English or Chinese."
+                    rows={4}
+                    value={listeningRecall}
+                  />
+                </label>
+                <button className="primary" disabled={!listeningRecall.trim()} onClick={() => void diagnoseAndSaveListening(activeTask, listeningExercise)}>
+                  Show diagnosis
+                </button>
+              </div>
+            ) : null}
+
+            {listeningDiagnosis ? (
+              <div className="diagnosis-list">
+                {listeningDiagnosis.missedChunks.length === 0 ? (
+                  <p>No target chunk missed. Good enough for today.</p>
+                ) : listeningDiagnosis.missedChunks.map((chunk) => (
+                  <div className="diagnosis-item" key={chunk.phrase}>
+                    <span>{chunk.phrase}</span>
+                    <strong>{chunk.reason}</strong>
+                    <p>{chunk.evidence}</p>
+                    <p>{chunk.nextAction}</p>
+                  </div>
+                ))}
+                <div className="actions">
+                  <button className="secondary" onClick={() => void playListeningAudio(listeningExercise, "replay")}>
+                    Replay
+                  </button>
+                  {listeningSaveState === "failed" ? (
+                    <button className="primary" onClick={() => void diagnoseAndSaveListening(activeTask, listeningExercise)}>
+                      Retry save
+                    </button>
+                  ) : (
+                    <button className="primary" disabled={!canCompleteListening(listeningSaveState)} onClick={() => completeTask(activeTask)}>
+                      Save and complete
+                    </button>
+                  )}
+                </div>
+                {listeningSaveState !== "idle" ? (
+                  <p>{listeningSaveCopy(listeningSaveState)}</p>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+        ) : activeTask ? (
           <section className="active-task" aria-label="Active task">
             <span>Now training</span>
             <strong>{activeTask.title}</strong>
@@ -284,6 +441,30 @@ function baselineCopy(dashboard: DashboardState) {
   return `${trainedDays}/7 active`;
 }
 
+function listeningSaveCopy(saveState: ListeningSaveState) {
+  if (saveState === "saving") {
+    return "Saving diagnosis...";
+  }
+
+  if (saveState === "saved") {
+    return "Saved to your phrase memory.";
+  }
+
+  if (saveState === "local-only") {
+    return "Saved locally for the next plan.";
+  }
+
+  if (saveState === "failed") {
+    return "Could not save yet. Check the API connection and try again.";
+  }
+
+  return "";
+}
+
+function canCompleteListening(saveState: ListeningSaveState) {
+  return saveState === "saved" || saveState === "local-only";
+}
+
 function mergeCompletedTaskIds(dashboard: DashboardState, completedTaskIds: string[]): DashboardState {
   const completedIds = new Set(completedTaskIds);
 
@@ -297,6 +478,97 @@ function mergeCompletedTaskIds(dashboard: DashboardState, completedTaskIds: stri
       }))
     }
   };
+}
+
+function mergePhraseSignals(existing: PhrasePlanSignal[], incoming: PhrasePlanSignal[]) {
+  const phrases = new Map(existing.map((signal) => [signal.id, signal]));
+
+  for (const signal of incoming) {
+    phrases.set(signal.id, signal);
+  }
+
+  return Array.from(phrases.values());
+}
+
+async function playProviderAudio(text: string) {
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+  if (!apiBaseUrl) {
+    return false;
+  }
+
+  try {
+    const response = await fetch(`${apiBaseUrl}/ai/tts`, {
+      body: JSON.stringify({ text, format: "mp3" }),
+      headers: {
+        "Content-Type": "application/json"
+      },
+      method: "POST"
+    });
+    const payload = await response.json() as { ok: true; data: { audioUrl?: string; audioBase64?: string; contentType: string } } | { ok: false };
+
+    if (!payload.ok) {
+      return false;
+    }
+
+    const audioUrl = payload.data.audioUrl ?? (payload.data.audioBase64 ? `data:${payload.data.contentType};base64,${payload.data.audioBase64}` : null);
+    if (!audioUrl) {
+      return false;
+    }
+
+    await new Audio(audioUrl).play();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function speakFallback(text: string) {
+  if (!("speechSynthesis" in window)) {
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+}
+
+async function loadListeningExercise(userId: string) {
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+  if (!apiBaseUrl) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${apiBaseUrl}/listening/script?userId=${encodeURIComponent(userId)}`);
+    if (!response.ok) {
+      return null;
+    }
+
+    const payload = await response.json() as { ok: true; data: ListeningExercise } | { ok: false; error: string };
+    return payload.ok ? payload.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveListeningCompletion(completion: ListeningDiagnosis & { sessionId: string }): Promise<SaveOutcome> {
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+  if (!apiBaseUrl) {
+    return "local-only";
+  }
+
+  try {
+    const response = await fetch(`${apiBaseUrl}/listening/complete`, {
+      body: JSON.stringify(completion),
+      headers: {
+        "Content-Type": "application/json"
+      },
+      method: "POST"
+    });
+
+    return response.ok ? "remote-saved" : "failed";
+  } catch {
+    return "failed";
+  }
 }
 
 async function loadRemoteDashboard(userId: string) {

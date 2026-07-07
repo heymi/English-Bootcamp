@@ -10,6 +10,7 @@ import {
 import { persistCalibrationResult } from "./calibration.ts";
 import { createDashboardFromRepository } from "./dashboard.ts";
 import { handleAiRoute, type AiEnv } from "./ai.ts";
+import { createListeningScriptResponse, persistListeningCompletion, validateListeningCompletion } from "./listening.ts";
 import { createRepository } from "./repository.ts";
 
 type Env = AiEnv & {
@@ -24,6 +25,21 @@ function json<T>(body: T, init: ResponseInit = {}) {
     },
     status: init.status
   });
+}
+
+async function readJson(request: Request): Promise<AgentResponse<unknown>> {
+  try {
+    return {
+      ok: true,
+      data: await request.json()
+    };
+  } catch {
+    return {
+      ok: false,
+      code: "invalid_json",
+      error: "Request body must be valid JSON"
+    };
+  }
 }
 
 export default {
@@ -83,6 +99,33 @@ export default {
       return json(response);
     }
 
+    if (url.pathname === "/listening/script" && request.method === "GET") {
+      const userId = url.searchParams.get("userId") ?? "demo-user";
+      return json(createListeningScriptResponse(userId, url.searchParams.get("date") ?? undefined));
+    }
+
+    if (url.pathname === "/listening/complete" && request.method === "POST") {
+      const payload = await readJson(request);
+      if (!payload.ok) {
+        return json(payload, { status: 400 });
+      }
+
+      const validation = validateListeningCompletion(payload.data);
+      if (!validation.ok) {
+        return json(validation, { status: 422 });
+      }
+
+      if (!env.DB) {
+        return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
+      }
+
+      const persisted = await persistListeningCompletion(createRepository(env.DB), validation.data);
+      return json({
+        ok: true,
+        data: persisted
+      });
+    }
+
     if (url.pathname === "/calibration" && request.method === "POST") {
       if (!env.DB) {
         return json({ ok: false, error: "D1 binding is not configured" }, { status: 503 });
@@ -109,4 +152,5 @@ export default {
 export { persistCalibrationResult } from "./calibration.ts";
 export { createDashboardFromRepository } from "./dashboard.ts";
 export { handleAiRoute } from "./ai.ts";
+export { persistListeningCompletion } from "./listening.ts";
 export { createRepository } from "./repository.ts";
