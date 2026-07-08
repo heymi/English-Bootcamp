@@ -26,6 +26,33 @@ textarea {
   padding: 64px 32px;
 }
 
+.topbar {
+  align-items: center;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.language-switch {
+  background: #e8e8ed;
+  border-radius: 8px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+}
+
+.language-switch button {
+  background: transparent;
+  color: #424245;
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.language-switch button[aria-pressed="true"] {
+  background: #ffffff;
+  color: #1d1d1f;
+}
+
 .eyebrow {
   color: #6e6e73;
   margin: 0;

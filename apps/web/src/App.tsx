@@ -25,7 +25,9 @@ import "./styles.css";
 const storageKey = "english-bootcamp.calibration";
 const completedTaskIdsKey = "english-bootcamp.completed-task-ids";
 const phraseSignalsKey = "english-bootcamp.phrase-signals";
+const languageKey = "english-bootcamp.ui-language";
 
+type UiLanguage = "en" | "zh";
 type PermissionState = "idle" | "requesting" | "granted" | "denied" | "unsupported";
 type SyncState = "idle" | "syncing" | "synced" | "local-only";
 type ListeningLabState = "ready" | "listen" | "recall" | "diagnosis" | "replay";
@@ -35,6 +37,9 @@ type SpeakingSaveState = "idle" | "saving" | "saved" | "local-only" | "failed";
 type SaveOutcome = "remote-saved" | "local-only" | "failed";
 
 export function App() {
+  const [language, setLanguage] = useState<UiLanguage>(() => (
+    window.localStorage.getItem(languageKey) === "zh" ? "zh" : "en"
+  ));
   const [level, setLevel] = useState<CalibrationInput["level"]>("intermediate");
   const [dailyMinutes, setDailyMinutes] = useState(25);
   const [goal, setGoal] = useState<CalibrationInput["goal"]>("work");
@@ -84,6 +89,12 @@ export function App() {
   const firstPendingTask = dashboard?.plan.tasks.find((task) => task.status === "pending") ?? null;
   const activeTask = dashboard?.plan.tasks.find((task) => task.id === activeTaskId) ?? null;
   const phraseBrain = phraseBrainItems.length > 0 ? phraseBrainItems : toLocalPhraseBrainItems(result?.user.id ?? "local-user", phraseSignals);
+  const copy = (english: string, chinese: string) => language === "zh" ? chinese : english;
+
+  function changeLanguage(nextLanguage: UiLanguage) {
+    window.localStorage.setItem(languageKey, nextLanguage);
+    setLanguage(nextLanguage);
+  }
 
   useEffect(() => {
     if (!result) {
@@ -402,61 +413,67 @@ export function App() {
   if (result && dashboard) {
     return (
       <main className="shell">
-        <p className="eyebrow">Contract {CONTRACT_VERSION}</p>
-        <h1>Today</h1>
-        <p className="lede">A compact plan built from your baseline, due phrases, and active weak spots.</p>
-        <section className="summary" aria-label="Today dashboard">
+        <header className="topbar">
+          <p className="eyebrow">Contract {CONTRACT_VERSION}</p>
+          <div className="language-switch" aria-label={copy("Language", "语言")}>
+            <button aria-pressed={language === "en"} onClick={() => changeLanguage("en")} type="button">EN</button>
+            <button aria-pressed={language === "zh"} onClick={() => changeLanguage("zh")} type="button">中文</button>
+          </div>
+        </header>
+        <h1>{copy("Today", "今日训练")}</h1>
+        <p className="lede">{copy("A compact plan built from your baseline, due phrases, and active weak spots.", "根据你的基线、待复习语块和当前弱点生成今天的训练计划。")}</p>
+        <section className="summary" aria-label={copy("Today dashboard", "今日仪表盘")}>
           <div>
-            <span>Level</span>
+            <span>{copy("Level", "当前等级")}</span>
             <strong>{dashboard.currentLevel}</strong>
           </div>
           <div>
-            <span>Daily target</span>
-            <strong>{dashboard.dailyMinutes} min</strong>
+            <span>{copy("Daily target", "每日目标")}</span>
+            <strong>{dashboard.dailyMinutes} {copy("min", "分钟")}</strong>
           </div>
           <div>
-            <span>Streak</span>
-            <strong>{dashboard.streakDay} day</strong>
+            <span>{copy("Streak", "连续训练")}</span>
+            <strong>{dashboard.streakDay} {copy("day", "天")}</strong>
           </div>
           <div>
-            <span>Storage</span>
-            <strong>{storageCopy(syncState)}</strong>
+            <span>{copy("Storage", "存储状态")}</span>
+            <strong>{storageCopy(syncState, language)}</strong>
           </div>
         </section>
 
-        <section className="focus-grid" aria-label="Weakness and progress">
+        <section className="focus-grid" aria-label={copy("Weakness and progress", "弱点和进步")}>
           <div>
-            <span>Top weakness</span>
-            <strong>{dashboard.topWeaknesses[0]?.label ?? "No active weakness yet"}</strong>
+            <span>{copy("Top weakness", "主要弱点")}</span>
+            <strong>{dashboard.topWeaknesses[0]?.label ?? copy("No active weakness yet", "还没有活跃弱点")}</strong>
           </div>
           <div>
-            <span>7-day baseline</span>
-            <strong>{baselineCopy(dashboard)}</strong>
+            <span>{copy("7-day baseline", "7 天基线")}</span>
+            <strong>{baselineCopy(dashboard, language)}</strong>
           </div>
         </section>
 
         {sessionResult ? (
-          <section className="result-panel" aria-label="Session result">
+          <section className="result-panel" aria-label={copy("Session result", "训练结果")}>
             <div className="section-heading">
-              <span>Today saved</span>
-              <strong>{sessionResult.totalMinutes} min</strong>
+              <span>{copy("Today saved", "今日已保存")}</span>
+              <strong>{sessionResult.totalMinutes} {copy("min", "分钟")}</strong>
             </div>
             <div className="result-grid">
               <div>
-                <span>Strongest signal</span>
+                <span>{copy("Strongest signal", "最强信号")}</span>
                 <strong>{sessionResult.strongestSignal}</strong>
               </div>
               <div>
-                <span>Main weakness</span>
+                <span>{copy("Main weakness", "主要弱点")}</span>
                 <strong>{sessionResult.mainWeakness}</strong>
               </div>
               <div>
-                <span>Saved chunks</span>
+                <span>{copy("Saved chunks", "已保存语块")}</span>
                 <strong>{sessionResult.savedPhraseCount}</strong>
               </div>
             </div>
             <p>{sessionResult.tomorrowHint}</p>
-            <div className="trend-bars" aria-label="7-day progress">
+            <div className="trend-bars" aria-label={copy("7-day progress", "7 天进度")}>
               {dashboard.sevenDayBaseline.map((day) => (
                 <div className="trend-day" key={day.date}>
                   <span style={{ height: `${Math.max(8, day.trainingMinutes * 3)}px` }} />
@@ -467,43 +484,43 @@ export function App() {
           </section>
         ) : null}
 
-        <section aria-label="Today plan">
+        <section aria-label={copy("Today plan", "今日计划")}>
           {dashboard.plan.tasks.map((task) => (
             <div className="task-row" key={task.id}>
               <div>
                 <strong>{task.title}</strong>
                 <span>{task.type} / {task.source} / {task.status}</span>
               </div>
-              <span>{task.durationMinutes} min</span>
+                <span>{task.durationMinutes} {copy("min", "分钟")}</span>
             </div>
           ))}
         </section>
 
-        <section aria-label="Phrase Brain">
+        <section aria-label={copy("Phrase Brain", "语块库")}>
           <div className="section-heading">
-            <span>Phrase Brain</span>
-            <strong>{phraseBrain.length} saved chunks</strong>
+            <span>{copy("Phrase Brain", "语块库")}</span>
+            <strong>{phraseBrain.length} {copy("saved chunks", "个已保存语块")}</strong>
           </div>
           {phraseBrain.slice(0, 5).map((phrase) => (
             <div className="phrase-row" key={phrase.id}>
               <div>
                 <strong>{phrase.phrase}</strong>
-                <span>{phrase.source} / {phrase.status} / review {shortDate(phrase.nextReviewAt)}</span>
+                <span>{phrase.source} / {phrase.status} / {copy("review", "复习")} {shortDate(phrase.nextReviewAt)}</span>
                 <p>{phrase.meaning}</p>
               </div>
               <button className="secondary" onClick={() => void reviewPhrase(phrase)}>
-                Review
+                {copy("Review", "复习")}
               </button>
             </div>
           ))}
           {phraseBrain.length === 0 ? (
-            <p className="empty-state">Saved chunks will appear after listening or speaking sessions.</p>
+            <p className="empty-state">{copy("Saved chunks will appear after listening or speaking sessions.", "完成听力或口语训练后，保存的语块会出现在这里。")}</p>
           ) : null}
         </section>
 
         <div className="actions">
           <button className="primary" disabled={!firstPendingTask} onClick={() => setActiveTaskId(firstPendingTask?.id ?? null)}>
-            Start Training
+            {copy("Start Training", "开始训练")}
           </button>
           <button
             className="secondary"
@@ -512,35 +529,35 @@ export function App() {
               setResult(null);
             }}
           >
-            Adjust calibration
+            {copy("Adjust calibration", "调整基线")}
           </button>
         </div>
 
         {activeTask?.type === "listening" && listeningExercise ? (
-          <section className="active-task" aria-label="Listening Lab">
-            <span>Listening Lab / {listeningLabState}</span>
+          <section className="active-task" aria-label={copy("Listening Lab", "听力实验室")}>
+            <span>{copy("Listening Lab", "听力实验室")} / {listeningLabState}</span>
             <strong>{listeningExercise.title}</strong>
-            <p>{listeningExercise.context} English, one pass first. No subtitles.</p>
+            <p>{listeningExercise.context} {copy("English, one pass first. No subtitles.", "英语内容，第一遍不看字幕，只听一遍。")}</p>
 
             {listeningLabState === "ready" ? (
               <button className="primary" onClick={() => void playListeningAudio(listeningExercise)}>
-                Play once
+                {copy("Play once", "播放一遍")}
               </button>
             ) : null}
 
             {listeningLabState === "recall" ? (
               <div className="recall-box">
                 <label>
-                  Your recall
+                  {copy("Your recall", "你的理解")}
                   <textarea
                     onChange={(event) => setListeningRecall(event.target.value)}
-                    placeholder="Write what you understood in English or Chinese."
+                    placeholder={copy("Write what you understood in English or Chinese.", "用英文或中文写下你听懂了什么。")}
                     rows={4}
                     value={listeningRecall}
                   />
                 </label>
                 <button className="primary" disabled={!listeningRecall.trim()} onClick={() => void diagnoseAndSaveListening(activeTask, listeningExercise)}>
-                  Show diagnosis
+                  {copy("Show diagnosis", "查看诊断")}
                 </button>
               </div>
             ) : null}
@@ -548,7 +565,7 @@ export function App() {
             {listeningDiagnosis ? (
               <div className="diagnosis-list">
                 {listeningDiagnosis.missedChunks.length === 0 ? (
-                  <p>No target chunk missed. Good enough for today.</p>
+                  <p>{copy("No target chunk missed. Good enough for today.", "目标语块没有明显漏听，今天够用了。")}</p>
                 ) : listeningDiagnosis.missedChunks.map((chunk) => (
                   <div className="diagnosis-item" key={chunk.phrase}>
                     <span>{chunk.phrase}</span>
@@ -559,41 +576,41 @@ export function App() {
                 ))}
                 <div className="actions">
                   <button className="secondary" onClick={() => void playListeningAudio(listeningExercise, "replay")}>
-                    Replay
+                    {copy("Replay", "重听")}
                   </button>
                   {listeningSaveState === "failed" ? (
                     <button className="primary" onClick={() => void diagnoseAndSaveListening(activeTask, listeningExercise)}>
-                      Retry save
+                      {copy("Retry save", "重试保存")}
                     </button>
                   ) : (
                     <button className="primary" disabled={!canCompleteListening(listeningSaveState)} onClick={() => void completeTask(activeTask)}>
-                      Save and complete
+                      {copy("Save and complete", "保存并完成")}
                     </button>
                   )}
                 </div>
                 {listeningSaveState !== "idle" ? (
-                  <p>{listeningSaveCopy(listeningSaveState)}</p>
+                  <p>{listeningSaveCopy(listeningSaveState, language)}</p>
                 ) : null}
               </div>
             ) : null}
           </section>
         ) : activeTask?.type === "speaking" && speakingPrompt ? (
-          <section className="active-task" aria-label="Speaking Trainer">
-            <span>Speaking Trainer / {speakingTrainerState}</span>
+          <section className="active-task" aria-label={copy("Speaking Trainer", "口语训练器")}>
+            <span>{copy("Speaking Trainer", "口语训练器")} / {speakingTrainerState}</span>
             <strong>{speakingPrompt.title}</strong>
             <p>{speakingPrompt.question}</p>
 
             {speakingTrainerState === "prompt" ? (
               <button className="primary" onClick={() => void startSpeakingRecording(activeTask, speakingPrompt)}>
-                Start recording
+                {copy("Start recording", "开始录音")}
               </button>
             ) : null}
 
             {speakingTrainerState === "recording" ? (
               <div className="recall-box">
-                <strong>Recording...</strong>
+                <strong>{copy("Recording...", "录音中...")}</strong>
                 <button className="primary" onClick={stopSpeakingRecording}>
-                  Stop and score
+                  {copy("Stop and score", "停止并评分")}
                 </button>
               </div>
             ) : null}
@@ -601,51 +618,51 @@ export function App() {
             {speakingTrainerState === "manual" ? (
               <div className="recall-box">
                 <label>
-                  Your spoken answer
+                  {copy("Your spoken answer", "你的口语回答")}
                   <textarea
                     onChange={(event) => setSpeakingManualTranscript(event.target.value)}
-                    placeholder="Type what you answered out loud."
+                    placeholder={copy("Type what you answered out loud.", "输入你刚才口头回答的内容。")}
                     rows={4}
                     value={speakingManualTranscript}
                   />
                 </label>
                 <button className="primary" disabled={!speakingManualTranscript.trim()} onClick={() => void scoreManualSpeaking(activeTask, speakingPrompt)}>
-                  Score answer
+                  {copy("Score answer", "给回答评分")}
                 </button>
               </div>
             ) : null}
 
             {speakingTrainerState === "transcription" || speakingTrainerState === "scoring" ? (
-              <p>{speakingTrainerState === "transcription" ? "Transcribing answer..." : "Scoring answer..."}</p>
+              <p>{speakingTrainerState === "transcription" ? copy("Transcribing answer...", "正在转写回答...") : copy("Scoring answer...", "正在评分...")}</p>
             ) : null}
 
             {speakingEvaluation ? (
               <div className="diagnosis-list">
                 <div className="score-grid">
                   <div>
-                    <span>Fluency</span>
+                    <span>{copy("Fluency", "流畅度")}</span>
                     <strong>{speakingEvaluation.scores.fluency}</strong>
                   </div>
                   <div>
-                    <span>Pronunciation</span>
+                    <span>{copy("Pronunciation", "发音")}</span>
                     <strong>{speakingEvaluation.scores.pronunciation}</strong>
                   </div>
                   <div>
-                    <span>Naturalness</span>
+                    <span>{copy("Naturalness", "自然度")}</span>
                     <strong>{speakingEvaluation.scores.naturalness}</strong>
                   </div>
                   <div>
-                    <span>Grammar</span>
+                    <span>{copy("Grammar", "语法")}</span>
                     <strong>{speakingEvaluation.scores.grammar}</strong>
                   </div>
                 </div>
                 <div className="diagnosis-item">
-                  <span>Latency</span>
+                  <span>{copy("Latency", "反应速度")}</span>
                   <strong>{Math.round(speakingEvaluation.responseLatencyMs / 100) / 10}s</strong>
                   <p>{speakingTranscript}</p>
                 </div>
                 <div className="diagnosis-item">
-                  <span>Improved answer</span>
+                  <span>{copy("Improved answer", "更自然的表达")}</span>
                   <strong>{speakingEvaluation.suggestedAnswer}</strong>
                 </div>
                 {speakingEvaluation.phraseCandidates.map((candidate) => (
@@ -658,27 +675,27 @@ export function App() {
                 <div className="actions">
                   {speakingSaveState === "failed" ? (
                     <button className="primary" onClick={() => void saveSpeakingResult(activeTask, speakingEvaluation, speakingAudioBase64)}>
-                      Retry save
+                      {copy("Retry save", "重试保存")}
                     </button>
                   ) : (
                     <button className="primary" disabled={!canCompleteSpeaking(speakingSaveState)} onClick={() => void completeTask(activeTask)}>
-                      Save and complete
+                      {copy("Save and complete", "保存并完成")}
                     </button>
                   )}
                 </div>
                 {speakingSaveState !== "idle" ? (
-                  <p>{speakingSaveCopy(speakingSaveState)}</p>
+                  <p>{speakingSaveCopy(speakingSaveState, language)}</p>
                 ) : null}
               </div>
             ) : null}
           </section>
         ) : activeTask ? (
-          <section className="active-task" aria-label="Active task">
-            <span>Now training</span>
+          <section className="active-task" aria-label={copy("Active task", "当前训练")}>
+            <span>{copy("Now training", "当前训练")}</span>
             <strong>{activeTask.title}</strong>
             <p>{activeTask.targetWeakness.label}</p>
             <button className="secondary" onClick={() => void completeTask(activeTask)}>
-              Mark complete
+              {copy("Mark complete", "标记完成")}
             </button>
           </section>
         ) : null}
@@ -688,22 +705,28 @@ export function App() {
 
   return (
     <main className="shell">
-      <p className="eyebrow">Contract {CONTRACT_VERSION}</p>
+      <header className="topbar">
+        <p className="eyebrow">Contract {CONTRACT_VERSION}</p>
+        <div className="language-switch" aria-label={copy("Language", "语言")}>
+          <button aria-pressed={language === "en"} onClick={() => changeLanguage("en")} type="button">EN</button>
+          <button aria-pressed={language === "zh"} onClick={() => changeLanguage("zh")} type="button">中文</button>
+        </div>
+      </header>
       <h1>English Bootcamp</h1>
-      <p className="lede">Set a small baseline so today's training can start with the right pressure.</p>
+      <p className="lede">{copy("Set a small baseline so today's training can start with the right pressure.", "先设置一个小基线，让今天的训练从合适的压力开始。")}</p>
 
-      <section className="panel" aria-label="First-run calibration">
+      <section className="panel" aria-label={copy("First-run calibration", "首次基线设置")}>
         <label>
-          Current level
+          {copy("Current level", "当前水平")}
           <select value={level} onChange={(event) => setLevel(event.target.value as CalibrationInput["level"])}>
-            <option value="simple">Simple daily conversation</option>
-            <option value="intermediate">Reads often, misses real speech</option>
-            <option value="advanced">Can discuss work, needs speed</option>
+            <option value="simple">{copy("Simple daily conversation", "能进行简单日常交流")}</option>
+            <option value="intermediate">{copy("Reads often, misses real speech", "阅读较多，但真实口语常听漏")}</option>
+            <option value="advanced">{copy("Can discuss work, needs speed", "能聊工作，但需要提升速度")}</option>
           </select>
         </label>
 
         <label>
-          Daily target
+          {copy("Daily target", "每日目标")}
           <input
             max={45}
             min={15}
@@ -715,101 +738,105 @@ export function App() {
         </label>
 
         <label>
-          Main goal
+          {copy("Main goal", "主要目标")}
           <select value={goal} onChange={(event) => setGoal(event.target.value as CalibrationInput["goal"])}>
-            <option value="work">Work communication</option>
-            <option value="life">Daily life</option>
-            <option value="video">Understand videos</option>
-            <option value="mixed">Mixed</option>
+            <option value="work">{copy("Work communication", "工作沟通")}</option>
+            <option value="life">{copy("Daily life", "日常生活")}</option>
+            <option value="video">{copy("Understand videos", "听懂视频")}</option>
+            <option value="mixed">{copy("Mixed", "混合目标")}</option>
           </select>
         </label>
 
         <div className="permission-row">
           <div>
-            <strong>Microphone</strong>
-            <span>{permissionCopy(permission)}</span>
+            <strong>{copy("Microphone", "麦克风")}</strong>
+            <span>{permissionCopy(permission, language)}</span>
           </div>
           <button className="secondary" disabled={permission === "requesting"} onClick={requestMicrophone}>
-            {permission === "denied" ? "Retry" : "Check"}
+            {permission === "denied" ? copy("Retry", "重试") : copy("Check", "检查")}
           </button>
         </div>
 
         <div className="baseline">
           <div>
-            <span>Listening baseline</span>
-            <strong>Listen once without subtitles and recall the main idea.</strong>
+            <span>{copy("Listening baseline", "听力基线")}</span>
+            <strong>{copy("Listen once without subtitles and recall the main idea.", "不看字幕听一遍，然后复述主旨。")}</strong>
           </div>
           <div>
-            <span>Speaking baseline</span>
-            <strong>Answer one practical work or daily-life question.</strong>
+            <span>{copy("Speaking baseline", "口语基线")}</span>
+            <strong>{copy("Answer one practical work or daily-life question.", "回答一个工作或生活中的实际问题。")}</strong>
           </div>
         </div>
 
         <button className="primary" onClick={completeCalibration}>
-          Create first plan
+          {copy("Create first plan", "生成第一份计划")}
         </button>
       </section>
     </main>
   );
 }
 
-function permissionCopy(permission: PermissionState) {
+function localized(language: UiLanguage, english: string, chinese: string) {
+  return language === "zh" ? chinese : english;
+}
+
+function permissionCopy(permission: PermissionState, language: UiLanguage) {
   if (permission === "granted") {
-    return "Ready for the speaking baseline.";
+    return localized(language, "Ready for the speaking baseline.", "可以开始口语基线测试。");
   }
 
   if (permission === "denied") {
-    return "Permission was denied. You can retry or continue with text fallback.";
+    return localized(language, "Permission was denied. You can retry or continue with text fallback.", "麦克风权限被拒绝。可以重试，或继续使用文本输入。");
   }
 
   if (permission === "unsupported") {
-    return "This browser cannot request microphone access here. Continue with text fallback.";
+    return localized(language, "This browser cannot request microphone access here. Continue with text fallback.", "当前浏览器无法请求麦克风权限，请继续使用文本输入。");
   }
 
   if (permission === "requesting") {
-    return "Waiting for browser permission...";
+    return localized(language, "Waiting for browser permission...", "正在等待浏览器授权...");
   }
 
-  return "Check access before the speaking baseline.";
+  return localized(language, "Check access before the speaking baseline.", "开始口语基线前先检查麦克风权限。");
 }
 
-function storageCopy(syncState: SyncState) {
+function storageCopy(syncState: SyncState, language: UiLanguage) {
   if (syncState === "synced") {
-    return "D1 synced";
+    return localized(language, "D1 synced", "D1 已同步");
   }
 
   if (syncState === "syncing") {
-    return "Syncing";
+    return localized(language, "Syncing", "同步中");
   }
 
-  return "Local ready";
+  return localized(language, "Local ready", "本地可用");
 }
 
-function baselineCopy(dashboard: DashboardState) {
+function baselineCopy(dashboard: DashboardState, language: UiLanguage) {
   const trainedDays = dashboard.sevenDayBaseline.filter((day) => day.trainingMinutes > 0).length;
 
   if (trainedDays === 0) {
-    return "Day 1 baseline";
+    return localized(language, "Day 1 baseline", "第 1 天基线");
   }
 
-  return `${trainedDays}/7 active`;
+  return localized(language, `${trainedDays}/7 active`, `${trainedDays}/7 天活跃`);
 }
 
-function listeningSaveCopy(saveState: ListeningSaveState) {
+function listeningSaveCopy(saveState: ListeningSaveState, language: UiLanguage) {
   if (saveState === "saving") {
-    return "Saving diagnosis...";
+    return localized(language, "Saving diagnosis...", "正在保存诊断...");
   }
 
   if (saveState === "saved") {
-    return "Saved to your phrase memory.";
+    return localized(language, "Saved to your phrase memory.", "已保存到你的语块记忆。");
   }
 
   if (saveState === "local-only") {
-    return "Saved locally for the next plan.";
+    return localized(language, "Saved locally for the next plan.", "已保存到本地，用于下一次计划。");
   }
 
   if (saveState === "failed") {
-    return "Could not save yet. Check the API connection and try again.";
+    return localized(language, "Could not save yet. Check the API connection and try again.", "暂时无法保存。请检查 API 连接后重试。");
   }
 
   return "";
@@ -819,21 +846,21 @@ function canCompleteListening(saveState: ListeningSaveState) {
   return saveState === "saved" || saveState === "local-only";
 }
 
-function speakingSaveCopy(saveState: SpeakingSaveState) {
+function speakingSaveCopy(saveState: SpeakingSaveState, language: UiLanguage) {
   if (saveState === "saving") {
-    return "Saving speaking record...";
+    return localized(language, "Saving speaking record...", "正在保存口语记录...");
   }
 
   if (saveState === "saved") {
-    return "Saved to your speaking history.";
+    return localized(language, "Saved to your speaking history.", "已保存到口语历史。");
   }
 
   if (saveState === "local-only") {
-    return "Saved locally for the next plan.";
+    return localized(language, "Saved locally for the next plan.", "已保存到本地，用于下一次计划。");
   }
 
   if (saveState === "failed") {
-    return "Could not save yet. Check the API connection and try again.";
+    return localized(language, "Could not save yet. Check the API connection and try again.", "暂时无法保存。请检查 API 连接后重试。");
   }
 
   return "";
